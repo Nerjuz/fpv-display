@@ -63,6 +63,8 @@ object Native {
     @JvmStatic external fun setSurface(surface: Surface?, front: Boolean)
     /** Settings' Low latency: the picture in strips where the front buffer is drawn into (the default), or whole. */
     @JvmStatic external fun setStrips(on: Boolean)
+    /** Nobody sees the picture: the watch goes on, but nothing is decoded until this is off again. */
+    @JvmStatic external fun setRest(on: Boolean)
     /** Debug: the adapter's DC filter undone on the watched stream (on by default), from the next samples. */
     @JvmStatic external fun setBlindSpotRepair(on: Boolean)
     /** The surface given is a Quest layer: it takes strips too, each posted as it comes. */
@@ -72,5 +74,28 @@ object Native {
     /** The refresh to ask for now, of `rates`, for the video's measured fps (quest::refresh_for, quest::RefreshHold:
      *  once, a change after 3 s); 0: nothing to ask. */
     @JvmStatic external fun refreshFor(rates: FloatArray, fps: Int): Float
+    /** Records what is watched into [fd], an empty file open "rw" that stays the caller's; its notes and its index into
+     *  [dir]. "" or what went wrong. Blocks for milliseconds. */
+    @JvmStatic external fun dvrStart(fd: Int, dir: String, mbit: Int, wide: Boolean): String
+    /** {"on","seconds","dropped","end"}: "seconds" is 0 until its first picture; "on" false with an "end" when it ended by
+     *  itself ("format": PAL to NTSC or back, "full": no room, else an error). It still wants dvrStop() then. */
+    @JvmStatic external fun dvrStatus(): String
+    /** Ends it and makes the file whole: the same JSON, "seconds" the video's length, 0: there is none, -1: there is, but it
+     *  could not be made whole (no room), dvrFinish() later. Blocking: seconds. */
+    @JvmStatic external fun dvrStop(): String
+    /** Makes a recording whole whose app was killed: its seconds, 0 when there is nothing of it to keep, -1 when
+     *  it could not be done now. */
+    @JvmStatic external fun dvrFinish(fd: Int, dir: String): Double
+    /** The enhanced version of the finished video [videoFd] into [outFd], a file open "rw", empty the first time; both stay
+     *  the caller's. [dir] has its notes, and gets enhanced.index and enhanced.state: with those it goes on where it was
+     *  when the app was killed. "" or what went wrong. One at a time. Blocks for up to a second.
+     *  [crashed]: the app's last end was a crash. Being killed does not count against the piece it was at. */
+    @JvmStatic external fun enhanceOpen(videoFd: Int, outFd: Int, dir: String, wide: Boolean, mbit: Int, threads: Int, crashed: Boolean): String
+    /** Makes the next ten seconds of it, blocking: {"what","done","pieces","seconds","why"}. "what": "more": call again;
+     *  "done": the file is whole, "seconds" long; "stopped"; "failed": for "why", which is "full" for want of room. */
+    @JvmStatic external fun enhancePiece(): String
+    /** From any thread: the piece in hand, or the next one, comes back at once with "stopped". What was done stays. */
+    @JvmStatic external fun enhanceStop()
+    @JvmStatic external fun enhanceClose()
     @JvmStatic external fun log(msg: String)
 }

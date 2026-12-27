@@ -1,6 +1,8 @@
 // kepyur JNI: the Kotlin app's view of the radio (com.kepyur.app.Native).
 // Frames go straight to the video Surface on a render thread (latest frame wins, the DSP thread never waits).
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <jni.h>
@@ -17,11 +19,14 @@
 #include <thread>
 #include <vector>
 
+#include "encoder_ndk.h"
+#include "enhance.h"
 #include "front_buffer.h"
 #include "log.h"
 #include "pending_picture.h"
 #include "quest/refresh_rate.hpp"
 #include "radio.h"
+#include "source_ndk.h"
 #include "usbmode.h"
 
 using namespace kp;
@@ -178,6 +183,51 @@ std::unique_ptr<Renderer> g_render;
 std::atomic<bool> g_strips{true};  // Native.setStrips (Settings' Low latency)
 std::unique_ptr<Radio> g_radio;
 std::mutex g_api;  // serialises open/close against the other calls
+
+// ---- recording (Native.dvrStart). Beside the radio, not in it: an adapter pulled out does not touch it ----
+struct Dvr {
+  int fd[3] = {-1, -1, -1};  // the video (a copy of the app's), the index, the notes
+  std::unique_ptr<Recorder> recorder;
+  ~Dvr() {
+    recorder.reset();
+    for (const int f : fd)
+      if (f >= 0) close(f);
+  }
+};
+std::mutex g_dvr_m;  // the pointer alone: the decode thread takes it for each frame
+std::shared_ptr<Dvr> g_dvr;
+std::shared_ptr<Dvr> dvr() {
+  std::lock_guard<std::mutex> l(g_dvr_m);
+  return g_dvr;
+}
+jstring to_json(JNIEnv *env, const RecordStatus &s) {
+  char b[256];
+  std::snprintf(b, sizeof b, "{\"on\":%s,\"seconds\":%.2f,\"dropped\":%d,\"end\":\"%s\"}", s.on ? "true" : "false", s.seconds, s.dropped, s.end.c_str());
+  return env->NewStringUTF(b);
+}
+int dvr_file(JNIEnv *env, jstring dir, const char *name, int flags) {
+  const char *d = env->GetStringUTFChars(dir, nullptr);
+  const int fd = open((std::string(d) + "/" + name).c_str(), O_RDWR | O_CLOEXEC | flags, 0600);
+  env->ReleaseStringUTFChars(dir, d);
+  return fd;
+}
+
+// ---- the enhanced version of a recording (Native.enhanceOpen) ----
+struct Enhancing {
+  int fd[4] = {-1, -1, -1, -1};  // the recording (a copy of the app's), its notes, the enhanced video (a copy), its index
+  std::unique_ptr<Enhance> work;
+  ~Enhancing() {
+    work.reset();
+    for (const int f : fd)
+      if (f >= 0) close(f);
+  }
+};
+std::mutex g_enhancing_m;  // the pointer alone
+std::shared_ptr<Enhancing> g_enhancing;
+std::shared_ptr<Enhancing> enhancing() {
+  std::lock_guard<std::mutex> l(g_enhancing_m);
+  return g_enhancing;
+}
 }  // namespace
 
 // The Quest's XR thread, each frame (quest_jni.cpp): the "screen" stage of its picture layer.
@@ -209,6 +259,8 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_init(JNIEnv *env, jclass, jstr
       g_radio->set_strips(g_strips && (g_render->front_on() || g_render->layer_strips()));
       g_radio->note_display(g_render->display_ms());
       g_radio->note_screen(g_render->screen_ms());
+    }, [](const Frame &f) {
+      if (const auto d = dvr()) d->recorder->push(f);
     });
   char day[16];  // the file's lines carry the time only: the date once per start, to find a flight afterwards
   const time_t now = time(nullptr);
@@ -338,6 +390,10 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setSurface(JNIEnv *env, jclass
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setStrips(JNIEnv *, jclass, jboolean on) { g_strips = on; }
 
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setRest(JNIEnv *, jclass, jboolean on) {
+  if (g_radio) g_radio->set_rest(on);
+}
+
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_setBlindSpotRepair(JNIEnv *, jclass, jboolean on) {
   if (g_radio) g_radio->set_blind_spot_repair(on);
 }
@@ -357,6 +413,94 @@ JNIEXPORT jfloat JNICALL Java_com_kepyur_app_Native_refreshFor(JNIEnv *env, jcla
   env->GetFloatArrayRegion(rates, 0, jsize(r.size()), r.data());
   const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
   return hold.next(quest::refresh_for(r, fps), now);
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_dvrStart(JNIEnv *env, jclass, jint fd, jstring dir, jint mbit, jboolean wide) {
+  std::lock_guard<std::mutex> l(g_api);
+  if (!g_radio) return env->NewStringUTF("not ready");
+  if (dvr()) return env->NewStringUTF("already recording");
+  auto d = std::make_shared<Dvr>();
+  d->fd[0] = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+  d->fd[1] = dvr_file(env, dir, "index", O_CREAT | O_TRUNC), d->fd[2] = dvr_file(env, dir, "notes", O_CREAT | O_TRUNC);
+  for (const int f : d->fd)
+    if (f < 0) return env->NewStringUTF(std::strerror(errno));
+  d->recorder = std::make_unique<Recorder>(ndk_encoder(), d->fd[0], d->fd[1], d->fd[2], RecordOpts{.mbit = mbit, .wide = wide != 0});
+  g_radio->set_notes(true);
+  KP_LOGI("recording: started, %d Mbit/s%s", mbit, wide ? ", 16:9" : "");
+  std::lock_guard<std::mutex> k(g_dvr_m);
+  g_dvr = std::move(d);
+  return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_dvrStatus(JNIEnv *env, jclass) {
+  const auto d = dvr();
+  return to_json(env, d ? d->recorder->status() : RecordStatus{});
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_dvrStop(JNIEnv *env, jclass) {
+  std::shared_ptr<Dvr> d;
+  {
+    std::lock_guard<std::mutex> l(g_dvr_m);
+    d.swap(g_dvr);
+  }
+  if (!d) return to_json(env, {});
+  g_radio->set_notes(false);
+  const RecordStatus s = d->recorder->stop();
+  KP_LOGI("recording: %.1f s, %d fields, %d dropped%s%s", s.seconds, s.fields, s.dropped, s.end.empty() ? "" : ", ended: ", s.end.c_str());
+  return to_json(env, s);
+}
+
+JNIEXPORT jdouble JNICALL Java_com_kepyur_app_Native_dvrFinish(JNIEnv *env, jclass, jint fd, jstring dir) {
+  const int index = dvr_file(env, dir, "index", 0);
+  const double s = finish_killed(fd, index);
+  if (index >= 0) close(index);
+  KP_LOGI("recording: one that was cut off: %s, %.1f s", s > 0 ? "finished" : s < 0 ? "could not be finished" : "nothing of it to keep", s);
+  return s;
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_enhanceOpen(JNIEnv *env, jclass, jint video, jint out, jstring dir, jboolean wide, jint mbit, jint threads, jboolean crashed) {
+  if (enhancing()) return env->NewStringUTF("already enhancing");
+  auto e = std::make_shared<Enhancing>();
+  e->fd[0] = fcntl(video, F_DUPFD_CLOEXEC, 0), e->fd[2] = fcntl(out, F_DUPFD_CLOEXEC, 0);
+  e->fd[1] = dvr_file(env, dir, "notes", 0), e->fd[3] = dvr_file(env, dir, "enhanced.index", O_CREAT);
+  for (const int f : e->fd)
+    if (f < 0) return env->NewStringUTF(std::strerror(errno));
+  int w = 0, h = 0;
+  auto source = ndk_source(e->fd[0], w, h);
+  if (!w) return env->NewStringUTF(source->error().c_str());
+  const char *d = env->GetStringUTFChars(dir, nullptr);
+  const std::string state = std::string(d) + "/enhanced.state";
+  env->ReleaseStringUTFChars(dir, d);
+  e->work = std::make_unique<Enhance>(std::move(source), ndk_encoder, Enhance::Files{e->fd[1], e->fd[2], e->fd[3], state, crashed != 0}, shape_of(w, h, wide != 0), h == 576 ? 50 : 60, mbit * 1'000'000, threads);
+  std::lock_guard<std::mutex> k(g_enhancing_m);
+  g_enhancing = std::move(e);
+  return env->NewStringUTF("");
+}
+
+JNIEXPORT jstring JNICALL Java_com_kepyur_app_Native_enhancePiece(JNIEnv *env, jclass) {
+  const auto e = enhancing();
+  Enhance::Step s;
+  if (e) s = e->work->piece();
+  else s.why = "not open";
+  static constexpr const char *kWhat[] = {"more", "done", "stopped", "failed"};
+  if (!s.why.empty()) KP_LOGI("enhancing: %s after %d of %d: %s", kWhat[s.what], s.done, s.pieces, s.why.c_str());
+  if (s.what == Enhance::Step::kDone) KP_LOGI("enhancing: done, %.1f s", s.seconds);
+  std::string why;
+  for (const char c : s.why)
+    if (c != '"' && c != '\\' && c >= ' ') why += c;
+  char b[256];
+  std::snprintf(b, sizeof b, "{\"what\":\"%s\",\"done\":%d,\"pieces\":%d,\"seconds\":%.2f,\"why\":\"%.120s\"}", kWhat[s.what], s.done, s.pieces, s.seconds, why.c_str());
+  return env->NewStringUTF(b);
+}
+
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_enhanceStop(JNIEnv *, jclass) {
+  if (const auto e = enhancing()) e->work->stop();
+}
+
+JNIEXPORT void JNICALL Java_com_kepyur_app_Native_enhanceClose(JNIEnv *, jclass) {
+  std::shared_ptr<Enhancing> e;  // (outlives the lock, and goes when the piece in hand, if there is one, is done with it)
+  std::lock_guard<std::mutex> l(g_enhancing_m);
+  e.swap(g_enhancing);
 }
 
 JNIEXPORT void JNICALL Java_com_kepyur_app_Native_log(JNIEnv *env, jclass, jstring msg) {

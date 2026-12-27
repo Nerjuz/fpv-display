@@ -19,6 +19,11 @@
 #                                            a fastest core and on one of the next class. BENCH_SKIP=SECONDS starts
 #                                            that far into the take (its weak part), BENCH_FLAGS adds kp_replay options:
 #                                            BENCH_SKIP=11 BENCH_FLAGS="--follow --ridge" scripts/phone.sh bench rec/indoor-night.cs16
+#   scripts/phone.sh dvr REC.cs16            a recording as the app makes it (its video chip), of a take, in real time and
+#                                            without an adapter: fields dropped, the time it takes from the decoder, the
+#                                            videos in logs/dvr-NAME. DVR_START=S DVR_SECS=S (8) DVR_MBIT="5 8 16"
+#   scripts/phone.sh enhance DIR             the enhanced version of DIR/video.mp4 with DIR/notes, made by the phone, no
+#                                            adapter: DIR/enhanced.mp4, and where the time went. ENHANCE_FLAGS="--threads 2"
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PKG=com.kepyur.app
@@ -46,13 +51,51 @@ pull_logs() {
   grep -E "usbtest|test: result|usb3 switch|radio:|scan:|status:|open failed|error" "$dir/kepyur.log" | tail -30 || true
 }
 
+build_replay() {
+  local B=$ROOT/build/android-bench
+  cmake -S "$ROOT/native" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
+    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DKEPYUR_RADIO=OFF > /dev/null
+  ninja -C "$B" kp_replay kp_enhance > "$B/ninja.log" || { cat "$B/ninja.log" >&2; return 1; }
+}
+
+# The enhanced version of a recording as the app makes it: DIR has video.mp4 and notes; gets enhanced.mp4.
+enhance() {
+  local B=$ROOT/build/android-bench D=/data/local/tmp/kepyur
+  build_replay
+  adb shell "rm -rf $D/enh; mkdir -p $D/enh"
+  adb push "$B/kp_enhance" $D/ > /dev/null
+  adb push "$1/video.mp4" "$1/notes" $D/enh/ > /dev/null
+  adb shell "nice -n 10 $D/kp_enhance $D/enh ${ENHANCE_FLAGS:-} 2>&1" | tr -d '\r'
+  adb pull $D/enh/enhanced.mp4 "$1/enhanced.mp4" > /dev/null
+  adb shell rm -rf $D/enh
+}
+
+# A recording as the app makes it, of a take: DVR_SECS seconds (8) from DVR_START (0), at each of DVR_MBIT ("5 8 16").
+dvr() {
+  local B=$ROOT/build/android-bench D=/data/local/tmp/kepyur REC=$1 m fs out
+  out=$ROOT/logs/dvr-$(basename "${REC%.cs16}")
+  build_replay
+  fs=$(sed -E 's/.*"sample_rate":([0-9]+).*/\1/' "${REC%.cs16}.json")
+  mkdir -p "$out"
+  dd if="$REC" of="$B/dvr.cs16" bs=4M iflag=skip_bytes,count_bytes skip=$((${DVR_START:-0} * fs * 4)) count=$((${DVR_SECS:-8} * fs * 4)) status=none
+  cp "${REC%.cs16}.json" "$B/dvr.json"
+  adb shell mkdir -p $D/dvr
+  adb push "$B/kp_replay" "$B/dvr.cs16" "$B/dvr.json" $D/ > /dev/null
+  for m in ${DVR_MBIT:-5 8 16}; do
+    echo "== $(basename "$REC"), $m Mbit/s"
+    adb shell "$D/kp_replay $D/dvr.cs16 --record $D/dvr --mbit $m ${BENCH_FLAGS:-} 2>&1 | grep -E 'recorded|recording:|error|dlopen'" | tr -d '\r'
+    adb pull $D/dvr/video.mp4 "$out/$m.mp4" > /dev/null
+    adb pull $D/dvr/notes "$out/$m.notes" > /dev/null
+  done
+  adb shell rm -rf $D/dvr $D/dvr.cs16
+  echo "-> $out"
+}
+
 bench() {
   local B=$ROOT/build/android-bench D=/data/local/tmp/kepyur REC=${1:-$ROOT/rec/ab-still.cs16}
   [ -f "$REC" ] && [ -f "${REC%.cs16}-b.cs16" ] && [ -f "${REC%.cs16}.json" ] || \
     { echo "no $REC with its -b.cs16 and .json (a two-antenna take: kp_live --antennas 2 --record, phone.sh record2)" >&2; exit 1; }
-  cmake -S "$ROOT/native" -B "$B" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_ROOT/build/cmake/android.toolchain.cmake" \
-    -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=29 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release -DKEPYUR_RADIO=OFF > /dev/null
-  ninja -C "$B" kp_replay > /dev/null
+  build_replay
   # 192 MB of both antennas (1.2 s at 40 MS/s), from BENCH_SKIP seconds in, pushed once
   local n=$((48000000 * 4)) f skip
   skip=$(( ${BENCH_SKIP:-0} * $(sed -E 's/.*"sample_rate":([0-9]+).*/\1/' "${REC%.cs16}.json") * 4 ))
@@ -165,6 +208,8 @@ case "${1:-}" in
     echo "take -> $ROOT/rec/$name.cs16 (+ -b.cs16). Next: scripts/antennas.sh rec/$name.cs16"
     ;;
   bench) bench "${2:-}" ;;
+  dvr) dvr "$2" ;;
+  enhance) enhance "$2" ;;
   strips) stretches "${2:-30}" "--ez strips" false true false true ;;
-  *) sed -n '2,21p' "$0"; exit 2 ;;
+  *) sed -n '2,26p' "$0"; exit 2 ;;
 esac

@@ -25,6 +25,8 @@ fun rateSel(analogRate: String): Int = when (analogRate) { "10" -> 3; "40" -> 1;
 fun analogRateLabel(analogRate: String, inUseMsps: Double): String =
     if (analogRate == "auto" && inUseMsps > 0) "Auto (%.0f MS/s)".format(java.util.Locale.US, inUseMsps) else ""
 
+val DVR_MBIT = listOf(5, 8, 16)
+
 class Prefs(ctx: Context) {
     private val p = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -67,6 +69,28 @@ class Prefs(ctx: Context) {
     var wide: Boolean
         get() = p.getBoolean("wide", false)
         set(v) = p.edit().putBoolean("wide", v).apply()
+
+    /** Recording quality, Mbit/s: one of DVR_MBIT */
+    var dvrMbit: Int
+        get() = p.getInt("dvr_mbit", 8).let { if (it in DVR_MBIT) it else 8 }
+        set(v) = p.edit().putInt("dvr_mbit", v).apply()
+
+    /** Recordings are enhanced by themselves, while nobody watches */
+    var autoEnhance: Boolean
+        get() = p.getBoolean("auto_enhance", false)
+        set(v) = p.edit().putBoolean("auto_enhance", v).apply()
+    /** Android's question whether Kepyur may show notifications was put */
+    var askedNotes: Boolean
+        get() = p.getBoolean("asked_notes", false)
+        set(v) = p.edit().putBoolean("asked_notes", v).apply()
+    /** Android's question whether Kepyur may run in the background was shown */
+    var askedBackground: Boolean
+        get() = p.getBoolean("asked_background", false)
+        set(v) = p.edit().putBoolean("asked_background", v).apply()
+    /** The recording as it was stays when its enhanced version is ready */
+    var keepOriginal: Boolean
+        get() = p.getBoolean("keep_original", true)
+        set(v) = p.edit().putBoolean("keep_original", v).apply()
 
     // the quest build only
     /** The room shows around the picture (an older "passthrough" is left unread: only a hand can turn it off now) */

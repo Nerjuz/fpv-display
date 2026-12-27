@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Record your flights** (phone): tap REC at the top of the live picture; it shows for how long it has been going. Menu →
+  Recordings plays, shares and deletes them, and they are in DCIM/Kepyur for every other app. If the phone kills Kepyur in
+  mid-flight the video is finished at the next start. Quality is in Settings → DVR. Tried on one phone, live for up
+  to 17 minutes.
+- **Recordings repair themselves** (phone): while you are not watching, Kepyur makes a second, cleaner video of each
+  recording: noise and torn spots are filled from the frames around them, using what the decoder knew of the signal. It goes on
+  where it was if Android closes the app. Or tap Enhance on a recording. Compare plays the original and the enhanced
+  video side by side, always at the same picture.
+  Turn it on in Settings → DVR → Auto enhance, older recordings are done too; originals can be deleted once they are
+  enhanced. Some phones stop it while the screen is off: Android asks once whether Kepyur may go on. A
+  notification shows how far it is. Tried on one phone.
+
 ## v0.2.0 — 2026-12-26
 
 - **See who is on a channel before you pick it** (phone, Quest and web): each channel the scan finds shows a picture from

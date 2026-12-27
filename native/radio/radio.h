@@ -43,7 +43,8 @@ class Radio {
 public:
   using Clock = std::chrono::steady_clock;
   // Frames: 720 x 484 / 576 with their standard.
-  explicit Radio(FrameSink frames);
+  // raw: each frame as the decoder gave it, ahead of Stabilize: what a recording takes (its notes are of that picture)
+  explicit Radio(FrameSink frames, FrameSink raw = {});
   ~Radio();
   Radio(const Radio &) = delete;
   Radio &operator=(const Radio &) = delete;
@@ -92,6 +93,11 @@ public:
   // time, PictureOpts::strips), from the next field on.
   // For a sink that puts a strip on the screen at once: through a queue that shows every picture in turn it only costs.
   void set_strips(bool on) { _strips = on; }
+  // Each field comes with what the decoder knows of its parts (Frame::notes), from the next field on.
+  void set_notes(bool on) { _notes = on; }
+  // Nobody sees the picture: the watch goes on, with its stream, but nothing is decoded. The status says that nothing is
+  // locked. Off again: a new decoder, a picture within half a second.
+  void set_rest(bool on) { _rest = on; }
   // Stabilize: a shaking picture (a camera fixed to a wing or a ground vehicle) steadied from the picture alone
   // (dsp/stabilize.h), from the next field on. It needs whole fields: no strips while it is on, so the latency's
   // `field` stage is a whole field's again, and `decode` grows by the stabilizer's time.
@@ -202,7 +208,7 @@ private:
   };
   uint64_t drops() const;  // every queue's, since open()
 
-  FrameSink _frames;
+  FrameSink _frames, _raw;
   std::unique_ptr<wsdr::Receiver> _rx;
   int _fd = -1;                        // what open() was given, for reopen()
   std::mutex _rxm;                     // reopen() against close(): the receiver is not theirs at once
@@ -251,6 +257,8 @@ private:
   std::thread _dsp;
   std::atomic<bool> _stop{false};
   std::atomic<bool> _strips{false};   // set_strips
+  std::atomic<bool> _notes{false};    // set_notes
+  std::atomic<bool> _rest{false};     // set_rest
   std::atomic<bool> _stabilize{false};  // set_stabilize
   std::atomic<bool> _ridge{false};      // set_ridge
   std::atomic<int8_t> _brightness{0}, _contrast{0}, _saturation{0};  // set_look
@@ -359,6 +367,7 @@ private:
     double span = 0, lost = 0;     // s of the stream it holds, and how many this queue let go of ahead of it
     Hole hole = {};                // FrontEnd::hole() as of d (MBlock::lost, where it comes out)
     unsigned cuts = 0;             // FrontEnd::cuts() as of d
+    BlockReadings readings = {};   // FrontEnd::readings() as of d
   };
   // latency (see note_display): the block being decoded (decode thread), sums over this second's frames
   // (decode thread), the last second's means (under _m): usb_q, demod, decode_q, decode, field
