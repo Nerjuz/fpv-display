@@ -38,7 +38,6 @@ class QuestActivity : MainActivity() {
     private lateinit var backing: View   // black over the picture while the status card is up: no last frame around it
     private lateinit var bar: QuestBar
     private var zone = 0   // what a hand points at or holds (strip_hands.hpp's Zone)
-    override val records get() = false   // shortcut: the phone's only for now, needs its place in the strip
     override val hudPos get() = sideHeld(zone) ?: super.hudPos   // (all around the picture is placed for it)
     override val hudFrom get() = if (sideHeld(zone) != null) super.hudPos else null
     override val hudHot get() = zone == ZONE_HUD
@@ -94,16 +93,30 @@ class QuestActivity : MainActivity() {
         strip()
     }
 
+    private var stripY = 0f
+
+    /** Beside the strip's record button, seen without the strip too. (With the menu open too.) */
+    override fun showPill() { pill?.run {
+        visibility = if (recPillShown(on, says, carded)) View.VISIBLE else View.GONE
+        val left = px(REC_PILL_L); val top = px(stripY) - context.dpi(PILL_MIDDLE)
+        val lp = layoutParams as FrameLayout.LayoutParams
+        if (lp.marginStart != left || lp.topMargin != top) {
+            lp.gravity = Gravity.TOP or Gravity.START; lp.marginStart = left; lp.marginEnd = 0; lp.topMargin = top; layoutParams = lp
+        }
+    } }
+
     private fun strip() {
         val v = lastHud?.first?.takeUnless { carded }
         val room = QuestXr.passthroughAvailable()
         val y = stripCentre(hudPos, v?.pill != null)
+        stripY = y; showPill()
         val hud = if (v == null || !prefs.readout || panelShown) Box(0f, 0f, 0f, 0f)
             else hudLayout(posOf(prefs.readoutPos), v.antennas.size, plate, prefs.wide).readout
         val look = prefs.look
         val (b, c, s) = look
         QuestXr.setStrip(y, hud.l, hud.t, hud.r, hud.b, !carded, b, c, s, prefs.wide)
         bar.picture(!carded, look, prefs.wide)
+        bar.record(dvr?.on == true)
         bar.set(y, prefs.screenSpots.follow, if (prefs.passthrough) prefs.passthroughPct else 0, room)
     }
 
@@ -163,7 +176,7 @@ class QuestActivity : MainActivity() {
 
     override fun showPanel(show: Boolean) {
         panelShown = show
-        if (!show) QuestMenuActivity.close()
+        if (!show) { if (panelMayClose(QuestMenuActivity.shownPage)) QuestMenuActivity.close() }
         // already on Channels (its Scan): the page stays as it is, not made again
         else if (QuestMenuActivity.shownPage != QuestMenuActivity.Page.CHANNELS && panelMayTake(QuestMenuActivity.shownPage))
             menu(QuestMenuActivity.Page.CHANNELS)
@@ -188,6 +201,13 @@ class QuestActivity : MainActivity() {
 
     // A state change closes the phone's Settings; the window's stays open (it is left by its Back).
     override fun closeSettings() {}
+
+    private var galleryFrom: QuestMenuActivity.Page? = null   // the page the recordings were opened from
+    override val menusOpenRecordings get() = true
+    override fun openGallery() { galleryFrom = QuestMenuActivity.shownPage; menu(QuestMenuActivity.Page.RECORDINGS) }
+    override fun galleryBack() = QuestMenuActivity.page(pageAfterRecordings(galleryFrom, state == AppState.RUNNING))
+    override fun askNext() {}   // the phone's questions: no notifications here, and no battery saver known to stop it
+    override fun closeGallery() {}   // as Settings
 
     override fun settingsBack() {
         pageAfterSettings(state == AppState.RUNNING, cardButtons())?.let { QuestMenuActivity.page(it) } ?: QuestMenuActivity.close()
@@ -224,6 +244,7 @@ class QuestActivity : MainActivity() {
         main.post { prefs.screenSpots = ScreenSpots(follow, spots.toList()); strip() }
     }
     fun onXrLook(which: Int, to: Int) { main.post { prefs.setLook(which, to); look(); strip() } }
+    fun onXrRecord() { main.post { dvr?.tap(); strip() } }
     fun onXrRatio(wide: Boolean) { main.post { prefs.wide = wide; placePicture(); drawHud() } }
     fun onXrStrip(shown: Boolean, zone: Int, sliders: Boolean) {
         main.post { this.zone = zone; bar.show(shown, zone, sliders); strip(); drawHud() }

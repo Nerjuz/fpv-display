@@ -9,12 +9,13 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Full-screen sheet: Video, Link status, DVR (where it records: [free], the storage's bytes), About (the Stats are in its developer tools). Changes apply and save at once; [onChanged] gets the pref's key. */
+/** Full-screen sheet: Video, Link status, DVR ([free]: the storage's bytes), About (the Stats are in its developer tools). Changes apply and save at once; [onChanged] gets the pref's key. */
 class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, private val adapter: () -> String,
                      private val onChanged: (key: String) -> Unit, private val onUsbTest: () -> Unit,
                      private val onCopyLog: () -> Unit,
                      onBack: () -> Unit, quest: Boolean, private val statsOn: Boolean, private val onStats: (Boolean) -> Unit,
-                     private val free: (() -> Long)? = null, private val rateInUse: () -> Double = { 0.0 }) : LinearLayout(ctx) {
+                     private val free: () -> Long, private val onRecordings: (() -> Unit)? = null,
+                     private val rateInUse: () -> Double = { 0.0 }) : LinearLayout(ctx) {
     private val d = { v: Float -> ctx.dpi(v) }
     private val adapterText = label(ctx, adapter(), 13f, 400, K.TEXT2)
     private val ready = LinearLayout(ctx).apply {
@@ -47,13 +48,13 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
 
         val body = LinearLayout(ctx)
         val navCol = LinearLayout(ctx).apply { orientation = VERTICAL; setPadding(0, d(8f), 0, 0) }
-        listOfNotNull("Video", "Link status", if (free != null) "DVR" else null, "About").forEachIndexed { i, t -> navCol.addView(navItem(i, t), LayoutParams(-1, d(48f))) }
+        listOf("Video", "Link status", "DVR", "About").forEachIndexed { i, t -> navCol.addView(navItem(i, t), LayoutParams(-1, d(48f))) }
         body.addView(navCol, LayoutParams(d(188f), -1))
         body.addView(View(ctx).apply { setBackgroundColor(K.LINE) }, LayoutParams(1, -1))
         body.addView(scroll, LayoutParams(0, -1, 1f))
         addView(body, LayoutParams(-1, 0, 1f))
 
-        sections.add(video(quest)); sections.add(linkStatus(quest)); if (free != null) sections.add(dvr(free)); sections.add(about(version))
+        sections.add(video(quest)); sections.add(linkStatus(quest)); sections.add(dvr(quest)); sections.add(about(version))
         show(0)
     }
 
@@ -170,7 +171,7 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             toggle("Show link status on video", prefs.readout, "readout") { prefs.readout = it }))
     }
 
-    private fun dvr(free: () -> Long) = page("DVR", "Records the picture you see. REC is at the top of the live picture.").apply {
+    private fun dvr(quest: Boolean) = page("DVR", "Records the picture you see. $REC_WHERE").apply {
         val room = TextView(context).apply {
             text = qualityText(prefs.dvrMbit, free(), prefs.autoEnhance); typeface = Fonts.sans(context, 400); textSize = 13f; setTextColor(K.TEXT2); setLineSpacing(0f, 1.2f)
         }
@@ -178,13 +179,14 @@ class SettingsScreen(ctx: Context, private val prefs: Prefs, version: String, pr
             prefs.dvrMbit = DVR_MBIT[it]; room.text = qualityText(prefs.dvrMbit, free(), prefs.autoEnhance); onChanged("dvr_mbit")
         }
         rowLine(row("Recording quality", null, "", null, room).apply { addView(seg, LayoutParams(d(200f), -2).apply { marginStart = d(16f) }) })
-        rowLine(row("Auto enhance", null, "Makes a second, cleaner video of each recording: repairs new and older ones by itself while you are not watching.",
+        if (!quest) rowLine(row("Auto enhance", null, "Makes a second, cleaner video of each recording: repairs new and older ones by itself while you are not watching.",
             toggle("Auto enhance", prefs.autoEnhance, "auto_enhance") { prefs.autoEnhance = it; room.text = qualityText(prefs.dvrMbit, free(), it) }))
         val original = Segmented(context, listOf("Delete when enhanced", "Always keep"), if (prefs.keepOriginal) 1 else 0, 42f) {
             prefs.keepOriginal = it == 1; onChanged("keep_original")
         }
         rowLine(row("Original", null, "Applies to recordings enhanced from now on. A deleted original can't be brought back.", null)
             .apply { addView(original, LayoutParams(d(300f), -2).apply { marginStart = d(16f) }) })
+        onRecordings?.let { open -> rowLine(row("Recordings", null, "Play, enhance, compare and delete them.", secondaryButton(context, "Open") { open() })) }
     }
 
     private fun about(version: String) = page("About", null).apply {

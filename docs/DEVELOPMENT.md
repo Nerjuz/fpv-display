@@ -91,7 +91,7 @@ scripts/phone.sh run        # and scan / tune / logs as on the phone
 ```
 
 The strip by the picture, shown while a raised hand points at the picture, moves it (a pinch on the handle, then the
-palm's way seen from the head: along the line a stretched arm goes, 18° down and 10° outward (less down once the head looks more than 20° up), it changes the distance, across that it turns the picture, `Drag`), pins it in the room or lets it follow the
+palm's way seen from the head: along the line a stretched arm goes, 18° down and 10° outward (less down once the head looks more than 20° up), it changes the distance, across that it turns the picture, `Drag`), records (see "DVR"), pins it in the room or lets it follow the
 head, recentres it and sets the room's opacity (10-100 %, or off, as it is at first). `placement.hpp` has where the
 picture hangs, `strip_hands.cpp` what the hands do; both know nothing of OpenXR and are tested on the PC (`ctest -R
 quest`). The picture is 34° wide at 5 m and size 1 (`view_size.hpp`). The mode and the
@@ -104,7 +104,7 @@ drawn and submitted only while a hand is raised. Hands come only with hand track
 A pinch on the HUD drags it to another side (`side_at`): while it is held it goes with the hand (`Hud.carry`, the
 overlay redrawn each frame until the drop), and the Stats, the pill and the strip are placed as for that side; the drop saves `readout_pos`.
 
-A pinch on the video, or on the strip's first button, opens sliders over it for the picture's brightness, contrast and
+A pinch on the video, or on the strip's sliders button, opens sliders over it for the picture's brightness, contrast and
 saturation (`Native.setLook`, `PictureOpts`), and its ratio; the same pinch or one anywhere else closes them (`sliders_` in
 `strip_hands.cpp`). There are none while the status card is up. A slider held goes with the palm, 20° of its way for 0
 to 100, in steps of 5. The ratio is the picture quad's size alone (`quads`; 16:9 is as high as 4:3, so 44° wide): an
@@ -546,7 +546,7 @@ layer (its quad's pose) instead of redrawing the pixels. The lines marked `short
 
 ## DVR
 
-The phone's only for now (`MainActivity.records`; the Quest needs a place for the button). A recording is the picture as
+On the phone, and on the Quest since 2026-12-27 (see "On the Quest" below). A recording is the picture as
 the pilot sees it, one frame a field, and beside it the decoder's notes: what it knew of each part of each field. The notes
 are for the repair after the flight (see "Enhancing"); the video is a plain MP4 without them. The raw radio signal
 is never saved.
@@ -598,7 +598,7 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 - Going on by itself after a replug is tested as a sequence of calls (`RecordFlow`), not with an adapter.
 - Live, a vivo V2413 at 40 MS/s: four recordings of 16 to 66 s and one of 17 minutes, no field dropped by the recorder. In the long
   one the adapter's stream stalled twice after 15 minutes and was opened anew, 1.5 s each; the cause is not known. The phone's
-  surface was at 45 °C at the end. Not tried: longer, the Quest's encoder.
+  surface was at 45 °C at the end. Not tried: longer.
 - Android removes a pending file after about 7 days (its documentation; not tried): after a kill the app has to be started within a week,
   or that video is gone.
 - After a reinstall the gallery is empty; the videos are still in `DCIM/Kepyur`, without their notes.
@@ -608,8 +608,8 @@ minute, and after PAL became NTSC. A signal that is lost does not end it.
 
 ### Enhancing
 
-2026-12-26, the phone's only. A recording gets a second, repaired video while nobody watches: as many pictures, at the same
-times. Each one with Settings → DVR → Auto enhance on (off by default), and those the user asks for with Enhance, in the gallery or the player, with it on or off.
+2026-12-26. A recording gets a second, repaired video while nobody watches: as many pictures, at the same
+times. Each one with Settings → DVR → Auto enhance on (the phone's only, off by default), and those the user asks for with Enhance, in the gallery or the player, with it on or off.
 
 **The repair** (`dvr/repair.h`). Each field is made better from itself and the three either side. How noisy each spot is comes
 from the notes and from the picture itself; motion is found on small, noise-weighted copies; then each 8 pixels of a row are
@@ -678,7 +678,7 @@ says so.
   Fast hand-held pictures gain least where they were clean.
 - Thin wires can vanish, and streaks in a blown-out sky stay.
 - One phone, one video chip. The decoder must give NV12, else the recording stays raw.
-- Not tried: a real flight, Android's 6 hours a day, a hot phone, a recording of an hour, the Quest.
+- Not tried: a real flight, Android's 6 hours a day, a hot phone, a recording of an hour.
 
 ### Gallery, player and Compare
 
@@ -731,6 +731,41 @@ turned off; Stop leaves no files; killed in a piece, the job goes on with both t
 **The testbed**, `scripts/dvr-testbed.sh`: a second app, `com.kepyur.app.test`, with made-up recordings, on a display of its own
 (scrcpy 4), so the user's app and recordings are not touched. `scripts/pair_check.py` makes the numbered videos and reads the numbers off a recording or a
 screenshot. The phone must be awake for it; its own screen lights up for half a second and is then dark. `clean` removes the app and what it enhanced.
+
+### On the Quest
+
+The same engine and the same screens, in other places:
+
+- **The button** is in the strip by the picture, a red dot at its right end (`kRecord` in `strip_hands.cpp`, `ZONE_RECORD` in
+  `QuestStrip.kt`: the same numbers in both). It is there unless the status card is up; with no picture it says "No picture to record".
+- **The pill** with the time is right beside that button, on the strip's line, so above or below the picture with it (`REC_PILL_L`). It shows while
+  something is recorded or there is something to say (`recPillShown`), also with no hand raised. Else nothing of the DVR is over the picture.
+- **Recordings** is a page of the menu window (`QuestMenuActivity.Page.RECORDINGS`), opened from the channel list and from Settings → DVR,
+  so also with no adapter. The live picture is not decoded behind it, a recording that runs goes on. Back leads to where it was opened from.
+- **Enhance by hand only.** There is no Auto enhance setting, and neither of Android's two questions (notification, battery) is asked.
+  The texts that differ are in `Device.kt`, one for each build.
+
+**Measured**, on a Quest 3S (Android 14, `c2.qti.avc.encoder`), 2026-12-27:
+
+- `scripts/phone.sh dvr`, `home-20` and `pal-20` at 5, 8 and 16 Mbit/s: no field dropped, `push` 0.17 to 0.20 ms, 99 % under 0.53; the recorder's
+  threads take 13 to 15 % of a core.
+- Live, PAL, 40 MS/s, two antennas, Weak signal boost, passthrough at 40 %: 5 minutes without and 5 with a recording at 8 Mbit/s. Neither
+  dropped a block, 50 fps in both; decode took 40 and 42 % of a core. 15,660 fields recorded, none dropped. Another of 54 s at 16 Mbit/s, begun and ended with the
+  button and with the menu opened in it: none dropped.
+- Around the start of the first recording the decoder dropped 3 blocks, once; four later starts dropped none. Why is not known.
+- Enhancing: 0.6 s for each second of video with the headset asleep on its charger (`scripts/phone.sh enhance`, 8 s clips), 1.2 s with it worn and the app open.
+  With the headset taken off and put down, on its battery, it goes on: 313 s of video in 304 s, the last 2.5 minutes of them asleep. After that the headset left the Wi-Fi.
+- The adapter pulled while it recorded and put back 12 s later: the video was whole (24 s), a second one began 2 s after the adapter was back.
+  The headset taken off for about 10 s: it did not sleep, and the recording went on.
+- Compare, PAL, 1×: 593 pairs, 1 left out, longest stall 42 ms.
+
+**Limits, and what was not tried**
+
+- One headset, one camera (PAL), one place, on a desk. Not tried: a flight, NTSC live, passthrough off, a recording over 5 minutes, the Quest 3.
+- Tested as rules only, not on the headset: the headset asleep while it records, another channel or a scan, a kill.
+- Share offers what Horizon has: a chat and its gallery, on this one.
+- The picture rests as long as the Recordings page is there. When Horizon stops its window (another app over it) the page closes, so the picture goes on:
+  written from Android's rules, not seen on the headset. A window covered but not stopped would still leave the picture still, with no warning.
 
 ## Scan screen and spectrum
 

@@ -35,6 +35,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
@@ -90,11 +91,10 @@ open class MainActivity : Activity() {
     private lateinit var controls: Controls
     private lateinit var sliders: PictureSliders   // the phone's; the Quest's are in its strip
     internal var statsOn = false   // not saved
-    internal open val records get() = true   // it has the record button and the recordings
-    private var dvr: Dvr? = null
-    private var gallery: GalleryScreen? = null
+    internal var dvr: Dvr? = null; private set
+    internal var gallery: GalleryScreen? = null; private set
     private var player: PlayerScreen? = null   // over the gallery
-    private var pill: RecordPill? = null   // null too: the Quest
+    internal var pill: RecordPill? = null; private set
     private lateinit var staticView: StaticView
     private val tracker = SignalTracker()
     private var lastWatchKey = ""
@@ -519,6 +519,7 @@ open class MainActivity : Activity() {
             if (state == AppState.RUNNING) render(Native.status())
             else if (frozen) renderFrozen()
             dvr?.poll(if (state == AppState.RUNNING) lastRs?.watch else null)
+            showPill()
             updateRest()
             // (without an adapter; or what it waited for is over. Not in flight: it asks Android about every recording)
             if (dvr != null && !hidden && !Enhancer.watching && !Enhancer.recording && ++polls % 20 == 0) Enhancer.poke(this@MainActivity)
@@ -548,7 +549,7 @@ open class MainActivity : Activity() {
         // and a scan's (or Stop's) pick is remembered like the user's own
         if (key != lastWatchKey && watching != null) { tracker.tuned(SystemClock.elapsedRealtime()); prefs.remember(watching) }
         lastWatchKey = key
-        val v = tracker.update(rs, SystemClock.elapsedRealtime(), frozen, state)
+        val v = tracker.update(rs, SystemClock.elapsedRealtime(), frozen, state).let { if (resting && !frozen) atRest(it) else it }
         showHud(v, rs)
         staticView.running = v.showStatic
         // the usb test runs idle: the panel stays out of its way
@@ -694,14 +695,12 @@ open class MainActivity : Activity() {
         for (v in listOf(glow, hud)) pictureLayer.addView(v, FrameLayout.LayoutParams(-1, -1))
         root.addView(pictureLayer, FrameLayout.LayoutParams(-1, -1))
         controls = Controls(this, { openScan() }, { prefs.readout = !prefs.readout; settingChanged("readout") },
-            if (records) ({ openGallery() }) else null, { openSettings() }, { openSliders() }, { drawHud() })
+            { openGallery() }, { openSettings() }, { openSliders() }, { drawHud() })
         controls.setHud(prefs.readout)
         root.addView(controls, FrameLayout.LayoutParams(-2, -2))
-        if (records) {
-            pill = RecordPill(this) { dvr?.tap() }.also {
-                root.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
-                dvr = Dvr(this, prefs, it)
-            }
+        pill = RecordPill(this) { dvr?.tap() }.also {
+            root.addView(it, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+            dvr = Dvr(this, prefs, it)
         }
         sliders = PictureSliders(this, { i, v -> prefs.setLook(i, v); look() }, { prefs.wide = it; placePicture() }, { sliders.hide() })
         root.addView(sliders, FrameLayout.LayoutParams(-1, -1))
@@ -791,7 +790,8 @@ open class MainActivity : Activity() {
 
     // Stop pauses the scan and keeps the session (and the screen); Scan starts it again
     internal fun newPanel(ctx: Context) = ChannelPanel(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { openScan() }, { Native.stopScan() },
-        { openTune() }, { leaveScan() }, { pick(it) }, { openSettings() }, Native::snapshot)
+        { openTune() }, { leaveScan() }, { pick(it) }, { openSettings() }, Native::snapshot,
+        if (menusOpenRecordings) ({ openGallery() }) else null)
 
     // a running scan goes over to the other band at once; a paused one when Scan starts it again
     internal fun newSpectrum(ctx: Context) = SpectrumPane(ctx, { p -> pick(Tuned(p.mhz * 1e6)) }, { on ->
@@ -809,8 +809,8 @@ open class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             sliders.open -> sliders.hide()
-            player != null -> if (player?.back() == false) closePlayer()
-            gallery != null -> if (gallery?.back() == false) closeGallery()
+            recordingsBack() -> {}
+            gallery != null -> closeGallery()
             settings != null -> closeSettings()
             tune != null -> { closeTune(); showPanel(true) }
             panelShown && !panelHeld -> leaveScan()
@@ -818,11 +818,19 @@ open class MainActivity : Activity() {
         }
     }
 
+    /** Back, in the player or in what the gallery has open; false: there was nothing of that, the gallery itself is to go. */
+    internal fun recordingsBack(): Boolean {
+        val p = player ?: return gallery?.back() == true
+        if (!p.back()) closePlayer()
+        return true
+    }
+
     internal open fun closeSettings() { settings?.let { root.removeView(it) }; settings = null }
 
     internal fun newSettings(ctx: Context, quest: Boolean = false): SettingsScreen {
         return SettingsScreen(ctx, prefs, version(), { if (state == AppState.NO_ADAPTER) "No adapter" else adapterLabel() }, { settingChanged(it) }, { startUsbTest() }, { copyLog(ctx) },
-            { settingsBack() }, quest, statsOn, { statsOn = it; drawHud() }, dvr?.recordings?.let { it::freeBytes }) { lastRs?.watchMsps ?: 0.0 }
+            { settingsBack() }, quest, statsOn, { statsOn = it; drawHud() }, dvr!!.recordings::freeBytes,
+            if (menusOpenRecordings) ({ openGallery() }) else null) { lastRs?.watchMsps ?: 0.0 }
     }
 
     private fun diversityMode() = if (prefs.diversity == "best") Native.DIV_BEST else Native.DIV_COMBINE
@@ -845,7 +853,7 @@ open class MainActivity : Activity() {
 
     private var askedFor = false   // the user has a recording enhanced by hand
     /** Android's questions, for Auto enhance and for one enhanced by hand, one after the other. */
-    private fun askNext() {
+    internal open fun askNext() {
         val notes = Asked(prefs.askedNotes, Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
         val back = Asked(prefs.askedBackground, getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName))
         when (asks(prefs.autoEnhance || askedFor, notes, back)) {
@@ -879,21 +887,30 @@ open class MainActivity : Activity() {
         sliders.show(posOf(prefs.readoutPos), prefs.look, prefs.wide)
     }
 
-    private fun openGallery() {
+    /** The channel list and Settings lead to the recordings (else the phone's menu does). */
+    internal open val menusOpenRecordings get() = false
+
+    internal open fun openGallery() {
         val d = dvr ?: return
         if (gallery != null) return
         dropDrag(); controls.hide(); sliders.hide()
-        val g = GalleryScreen(this, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, object : GalleryActions {
+        root.addView(newGallery(this, d), root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
+    }
+
+    /** To be put into a FrameLayout: the player goes over it there. */
+    internal fun newGallery(ctx: Context, d: Dvr): GalleryScreen {
+        if (gallery != null) dropGallery()   // (the Quest's old window may still have one)
+        val g = GalleryScreen(ctx, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, object : GalleryActions {
             override fun open(e: Entry, compare: Boolean) = openPlayer(e, compare)
             override fun enhance(ids: List<String>) = enhanceNow(ids)
             override fun stop(id: String) = stopNow(id)
             override fun delete(all: List<Recording>) = deleteNow(all)
-            override fun back() = closeGallery()
+            override fun back() = galleryBack()
         })
         gallery = g
         updateRest(); Enhancer.poke(this)
-        root.addView(g, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
-        g.load()
+        g.post { g.load() }   // (once it is in its window: the stills are read for one that is)
+        return g
     }
 
     private fun enhanceNow(ids: List<String>) {
@@ -905,16 +922,16 @@ open class MainActivity : Activity() {
         val d = dvr ?: return
         d.files.execute {
             val stay = all.count { Enhancer.letGo(it.id); !d.recordings.delete(it) }
-            ui.post { gallery?.load(); if (stay > 0) Toast.makeText(this, notDeletedText(stay), Toast.LENGTH_LONG).show() }
+            ui.post { gallery?.load(); if (stay > 0) Toast.makeText(gallery?.context ?: this, notDeletedText(stay), Toast.LENGTH_LONG).show() }
         }
     }
 
     private fun stopNow(id: String) { Enhancer.takeBack(this, id); gallery?.load() }
 
     private fun openPlayer(e: Entry, compare: Boolean) {
-        val d = dvr ?: return
+        val d = dvr ?: return; val g = gallery ?: return
         if (player != null) return
-        val p = PlayerScreen(this, e, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, compare, object : PlayerActions {
+        val p = PlayerScreen(g.context, e, d.recordings, d.files, { prefs.autoEnhance }, { d.busy }, compare, object : PlayerActions {
             override fun back() = closePlayer()
             override fun enhance(id: String) = enhanceNow(listOf(id))
             override fun stop(id: String) = stopNow(id)
@@ -923,11 +940,15 @@ open class MainActivity : Activity() {
         })
         player = p
         updateRest()   // (it may compare from the start)
-        root.addView(p, root.indexOfChild(card), FrameLayout.LayoutParams(-1, -1))
+        (g.parent as FrameLayout).run { addView(p, indexOfChild(g) + 1, FrameLayout.LayoutParams(-1, -1)) }
     }
 
-    private fun closePlayer() { player?.let { it.close(); root.removeView(it) } ?: return; player = null; updateRest() }
-    private fun closeGallery() { closePlayer(); gallery?.let { root.removeView(it) }; gallery = null; updateRest() }
+    private fun View.leave() { (parent as? ViewGroup)?.removeView(this) }
+    private fun closePlayer() { player?.let { it.close(); it.leave() } ?: return; player = null; updateRest() }
+    internal fun dropGallery() { closePlayer(); gallery?.leave(); gallery = null; updateRest() }
+    internal open fun closeGallery() = dropGallery()
+    /** The gallery's Back. */
+    internal open fun galleryBack() = closeGallery()
 
     internal open fun openSettings() {
         if (settings != null) return
@@ -954,13 +975,13 @@ open class MainActivity : Activity() {
     }
 
     /** The record button is there with the live picture (Settings and the like lie over it). */
-    private fun showPill() = pill?.run {
+    internal open fun showPill() { pill?.run {
         dotOnly = isInPictureInPictureMode
         visibility = if (carded || panelShown) View.GONE else View.VISIBLE
         val (end, top) = if (dotOnly) dpi(4f) to 0 else pillAt(fit, dp(1f))
         val lp = layoutParams as FrameLayout.LayoutParams
         if (lp.marginEnd != end || lp.topMargin != top) { lp.marginEnd = end; lp.topMargin = top; layoutParams = lp }
-    }
+    } }
 
     private var controlsMargin = 0
 

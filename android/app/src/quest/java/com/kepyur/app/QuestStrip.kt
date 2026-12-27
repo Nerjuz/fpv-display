@@ -9,6 +9,8 @@ const val ZONE_PICTURE = 12   // the button that opens the sliders
 const val ZONE_SLIDER = 13    // LOOK's first, pointed at
 const val ZONE_RATIO = 19     // 4:3, pointed at; the next is 16:9
 
+const val ZONE_RECORD = 29    // the record button
+
 /** The slider a hand holds, LOOK's; null: none. */
 fun sliderHeld(zone: Int): Int? = (zone - 16).takeIf { it in LOOK.indices }
 
@@ -27,6 +29,14 @@ fun stripCentre(pos: Pos, pill: Boolean): Float {
     return if (pos == Pos.BOTTOM) if (pill) l.pillTop - 26 else l.picture.t - 34
         else if (pos == Pos.TOP && pill) l.pillTop + l.pillH + 26 else l.picture.b + 34
 }
+
+/** Where the record pill (RecordPill) begins: right beside the strip's record button, on the strip's line. */
+const val REC_PILL_L = 956f
+/** Without a recording it is there only to say what became of one. */
+fun recPillShown(on: Boolean, says: Boolean, carded: Boolean): Boolean = (on || says) && !carded
+
+/** What the strip's record button says. */
+fun recordLabel(on: Boolean): String = if (on) "Stop recording" else "Record"
 
 /** What the strip's opacity button says. */
 fun roomLabel(pct: Int): String = if (pct > 0) "Room opacity $pct % · lowers performance" else "Room opacity: off"
