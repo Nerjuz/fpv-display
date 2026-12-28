@@ -5,6 +5,7 @@
 
 #include "decoder_tests.h"
 #include "field_notes.h"
+#include "../layered/analog_decoder.h"
 
 namespace {
 
@@ -17,12 +18,6 @@ struct Mode {
 };
 constexpr Mode kModes[] = {{"10 MS/s", false, 10e6}, {"10 MS/s, boost", true, 10e6}, {"20 MS/s", false, 20e6},
                            {"20 MS/s, boost", true, 20e6}, {"40 MS/s", false, 40e6}, {"40 MS/s, boost", true, 40e6}};
-
-DecoderOpts opts(const Mode &m) {  // (as Radio::watch_analog makes them)
-  DecoderOpts o;
-  o.ridge = m.boost, o.follow_carrier = m.boost && m.fs >= 20e6, o.clicks = m.boost;
-  return o;
-}
 
 // The signal on its carrier at m.fs, `db(t)` over the white noise in 10 MHz, t in seconds; at 10 MS/s through a 10 MHz
 // channel. (the levels: sync tip at -2 MHz, white near +4)
@@ -63,9 +58,9 @@ struct Seen {
 };
 
 // holes: after every 10th block so many samples are left out, and the decoder is told.
-Seen watch(const std::vector<cf> &x, const Mode &m, DecoderOpts o, PictureOpts p, size_t holes = 0) {
+Seen watch(const std::vector<cf> &x, const Mode &m, PictureOpts p, size_t holes = 0) {
   Seen seen;
-  FrontEnd fe(m.fs, kAbove * 1e6, [&](const Frame &f) {
+  AnalogDecoder fe(m.fs, kAbove * 1e6, [&](const Frame &f) {
     if (!f.finished()) return;
     seen.pics.emplace_back(f.data, f.data + static_cast<size_t>(f.width) * f.height * 4);
     seen.notes.emplace_back();
@@ -74,24 +69,23 @@ Seen watch(const std::vector<cf> &x, const Mode &m, DecoderOpts o, PictureOpts p
     seen.notes.back().assign(f.notes->rows, f.notes->rows + f.notes->count);
     seen.parity.push_back(f.notes->parity), seen.at.push_back(f.notes->at_s);
     seen.mends = f.notes->mends;
-  }, o, p);
-  std::vector<float> d;
-  std::vector<uint8_t> noisy;
+  }, {.boost = m.boost}, p);
+  AnalogDecoder::Block b;
   int blocks = 0;
   for (size_t at = 0; at + 4096 <= x.size(); at += 4096) {
-    if (holes && ++blocks % 10 == 0 && (at += holes) + 4096 <= x.size()) fe.missing(static_cast<double>(holes) / m.fs);
+    Missing ahead;
+    if (holes && ++blocks % 10 == 0 && (at += holes) + 4096 <= x.size()) ahead.seconds = static_cast<double>(holes) / m.fs;
     if (at + 4096 > x.size()) break;
-    fe.demod(x.data() + at, 4096, d, &noisy);
-    fe.cut_at(fe.cuts());
-    fe.read(fe.readings());
-    fe.decode(d, 0, noisy.empty() ? nullptr : noisy.data(), fe.hole());
+    fe.demod(x.data() + at, 4096, b, ahead);
+    fe.decode(b);
   }
   return seen;
 }
 
 PictureOpts picture(const Mode &m, bool notes, bool strips = false) {
   PictureOpts p;
-  p.hold_torn = p.noise_filter = m.boost, p.notes = notes, p.strips = strips;
+  p.hold_torn = p.noise_filter = m.boost, p.strips = strips;
+  p.notes = notes;
   return p;
 }
 

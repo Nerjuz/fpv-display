@@ -6,6 +6,12 @@
 
 namespace kp {
 
+// The picture grade's lines (PictureGrade: poor under the first, ok again over the second), by the sync's depth over its
+// noise (DecoderStats::sync_snr).
+// Set on recordings by where the picture turns hard to fly on (docs/DEVELOPMENT.md, "Picture grade").
+// shortcut: first guess from recordings, confirm in the air
+constexpr float kPoorSyncSnr = 7.f, kOkSyncSnr = 9.f;
+
 class PictureGrade {
  public:
   static constexpr int64_t kWindowMs = 500;
@@ -35,7 +41,7 @@ class PictureGrade {
   int64_t t0_ = 0, last_ms_ = -1;
 };
 
-// The picture's torn lines (dsp/torn_lines.h), for the same edges: a weak signal's sync can read clean where its picture
+// The picture's torn lines (DecoderStats::rows_torn), for the same edges: a weak signal's sync can read clean where its picture
 // is torn (Weak signal boost quiets the one and not the other). Poor once more than kPoor of a window's rows were torn,
 // ok again once fewer than kOk were. A lock's first kSettleMs do not count: the channel filter comes in, and a good
 // picture's rows are torn until it has.

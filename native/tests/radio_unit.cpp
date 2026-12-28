@@ -9,6 +9,7 @@
 
 #include "analog_gain.h"
 #include "picture_grade.h"
+#include "analog_decoder.h"
 #include "rules.h"
 
 using namespace kp;
@@ -259,7 +260,7 @@ static void test_narrow_centre_on_the_grid() {
   assert(narrow_centre(5750e6, 5770e6) == 5760e6);  // wider than 8.8: the middle's nearest
 }
 
-// The swing from the decoder's levels (the right way up, as sync_levels.h keeps them) in MHz from the carrier.
+// The swing from the decoder's levels (the right way up) in MHz from the carrier.
 static void test_level_swing_both_ways_up() {
   const auto [lo, hi] = level_swing(-2.0, -0.9, 1, false);  // NTSC upright: tip to 3.5 depths above it
   assert(std::fabs(lo + 2.0) < 1e-6 && std::fabs(hi - 1.85) < 1e-6);
@@ -446,18 +447,19 @@ static void test_analog_centre() {
   }
 }
 
-// A full queue's oldest block goes: the next one says how much is missing, holes ahead of the dropped one included. Not
-// told to another decoder's block.
+// A full queue's oldest block goes: the next one says how much is missing, holes ahead of the dropped one included, and
+// that the stream was started again. Not told to another decoder's block.
 static void test_drop_oldest_tells_the_next() {
   struct Block {
     int fe;
-    double span, lost;
+    double span;
+    Missing lost;
   };
-  std::deque<Block> q{{1, 2, 0.5}, {1, 2, 0.25}, {2, 2, 0}};
-  assert(drop_oldest(q).lost == 0.5);
-  assert(q.size() == 2 && q.front().lost == 2.75);
+  std::deque<Block> q{{1, 2, {0.5, true}}, {1, 2, {0.25}}, {2, 2, {}}};
+  assert(drop_oldest(q).lost.seconds == 0.5);
+  assert(q.size() == 2 && q.front().lost.seconds == 2.75 && q.front().lost.gap);
   drop_oldest(q);
-  assert(q.size() == 1 && q.front().lost == 0);
+  assert(q.size() == 1 && q.front().lost.seconds == 0 && !q.front().lost.gap);
 }
 
 int main() {

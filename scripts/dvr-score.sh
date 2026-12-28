@@ -8,12 +8,12 @@
 # here by x264) and enhanced. The truth is the clean take, decoded alike. OUT/table has PSNR (dB), of the colours too,
 # and SSIM, recorded > enhanced, for the whole clip, its worst quarter and its cleanest 40 %.
 # ENHANCER="kp_enhance ..." another program; called with IN.nv12 NOTES OUT.nv12 WIDTH HEIGHT. KEEP=1: the pictures stay
-# (250 MB a clip). MBIT=8.
+# (250 MB a clip). MBIT=8. REPLAY=build/desktop/kp_replay: another build of it records, as one from before a change.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=$1; shift
 TAKES=${*:-home-20:0 home-40:0 home-10:0 pal-20:1 pal-40:1 pal-10:1 ab-move:5 r4-g15-20:0 indoor-night:0}
-export OUT KEEP=${KEEP:-} MBIT=${MBIT:-8} ENHANCER=${ENHANCER:-build/desktop/kp_enhance}
+export OUT REPLAY=${REPLAY:-build/desktop/kp_replay} KEEP=${KEEP:-} MBIT=${MBIT:-8} ENHANCER=${ENHANCER:-build/desktop/kp_enhance}
 mkdir -p "$OUT"; rm -f "$OUT"/*.score
 
 clip() {
@@ -22,10 +22,10 @@ clip() {
   take=${1%:*} start=${1##*:} boost=$2
   file=$take; [ -f "$file.cs16" ] || file=rec/$take
   name=$(basename "$take")-$boost
-  flags="--start $start --seconds 4"
+  flags="--start $start --seconds 4 --no-auto-levels"  # (learned of the weak take they are others than of the clean one)
   if [ -f "$file-b.cs16" ]; then flags="$flags --b $file-b.cs16 --undc"; fi
-  if [ "$boost" = on ]; then flags="$flags --ridge --follow --clicks --hold-torn --noise-filter"; fi
-  replay() { mkdir -p "$OUT/$1"; build/desktop/kp_replay "$file.cs16" $flags --record "$OUT/$1" "${@:2}" 2> "$OUT/$1/log"; }
+  if [ "$boost" = on ]; then flags="$flags --boost"; fi
+  replay() { mkdir -p "$OUT/$1"; "$REPLAY" "$file.cs16" $flags --record "$OUT/$1" "${@:2}" 2> "$OUT/$1/log"; }
   weak() {
     d=$OUT/$name-$1
     replay "$name-$1" --cnr "$2" --fade "$3" 1 "$4"
