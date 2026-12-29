@@ -1,13 +1,13 @@
 <script>
   // One window: its Stage, the number + channel tag, what it says (lost, unplugged, scanning, no channel, an error)
-  // and, with 2+ windows, on hover or tap: a border, Tune / Scan / Stats / Focus and Close. The box's transform makes
+  // and, with 2+ windows, on hover or tap: a border, Tune / Scan / Picture / Focus and Close. The box's transform makes
   // it the containing block of Stage's position: fixed parts, so they lay out inside the window.
   import Stage from './stage/Stage.svelte';
   import Icon from './widgets/Icon.svelte';
   import Button from './widgets/Button.svelte';
   import { AppState, Tone } from './lib/signal.js';
   import { labelAt } from './lib/channels.js';
-  let { shell, win, n, focused = false, inStrip = false, ontune, onscan } = $props();
+  let { shell, win, n, focused = false, inStrip = false, aside = 0, sliders = false, ontune, onscan, onpicture, onslidersclose } = $props();
 
   const app = $derived(win.app);
   const single = $derived(shell.windows.length === 1);
@@ -20,9 +20,11 @@
   let lockedAt = 0; // when the last status had a picture
   $effect(() => { if (app.status?.watch?.locked) lockedAt = Date.now(); });
   const ago = $derived((app.status, Math.round((Date.now() - lockedAt) / 1000))); // a status every 250 ms
-  const pill = $derived(scanning ? null
+  const said = $derived(scanning ? null
     : app.video?.lost && !app.unplugged ? { title: lockedAt ? `Signal lost · last frame ${ago} s ago` : 'Signal lost', detail: '', tone: Tone.CRITICAL }
       : app.video?.pill);
+  // a small window has room for a few words
+  const pill = $derived(said && inStrip ? { ...said, title: said.title.split(' · ')[0], detail: '' } : said);
 
   // not running and not the unplugged video view: the window's own card
   const card = $derived.by(() => {
@@ -46,14 +48,15 @@
   function down(e) {
     if (e.pointerType !== 'mouse' && shown && !e.target.closest('button')) { clearTimeout(timer); shown = false; } else wake();
   }
-  const hover = $derived(shown && !single);
+  const hover = $derived(shown && !single && !sliders);
   const toggleFocus = () => (shell.focusId = focused || single ? null : win.id);
 </script>
 
 <div class="box" class:hover class:identify={win.identify} class:lost role="group" aria-label="Window {n}"
   onpointermove={(e) => e.pointerType === 'mouse' && wake()} onpointerdown={down} onpointerleave={() => (shown = false)}
   ondblclick={(e) => !e.target.closest('button') && toggleFocus()}>
-  <Stage {app} {pill} compact={!single} readout={!inStrip} />
+  <Stage {app} {pill} {single} {inStrip} {aside} {sliders} 
+    onpos={(pos) => shell.setPref('readoutPos', pos)} onset={(key, v) => shell.setPicture(win.id, key, v)} onclose={onslidersclose} />
 
   {#if scanning}
     <div class="dim"><span class="say"><Icon name="spectrum" size={18} />Scanning</span></div>
@@ -80,11 +83,12 @@
     </div>
   {:else if app.unplugged}
     <!-- the shell does not reopen it by itself: Retry once it is back in -->
-    <div class="center low"><div class="row">
+    <!-- low, but not over the HUD or the pill, which is at the bottom when the HUD is at the top -->
+    <div class="center" class:low={['left', 'right'].includes(app.settings.readoutPos)}><div class="row">
       <Button label="Retry" icon="refresh" small onclick={() => app.retry()} />
       {#if !single}<Button label="Close" small onclick={() => shell.closeWindow(win.id)} />{/if}
     </div></div>
-  {:else if noChannel}
+  {:else if noChannel && !sliders}
     <div class="center">
       <div class="choice">
         <div class="row">
@@ -98,11 +102,10 @@
     </div>
   {:else if hover && running && !scanning}
     <div class="center">
-      <div class="btns">
+      <div class="btns controls">
         <button aria-label="Tune window {n}{app.watched ? `, now ${label(app.watched.hz)}` : ''}" onclick={ontune}><Icon name="grid" /><span>Tune</span></button>
         <button aria-label="Scan with window {n}" onclick={onscan}><Icon name="spectrum" /><span>Scan</span></button>
-        <button aria-label="Stats for window {n}, {app.statsOn ? 'on' : 'off'}" onclick={() => (app.statsOn = !app.statsOn)}>
-          <Icon name={app.statsOn ? 'eye' : 'eye_off'} /><span>Stats</span></button>
+        {#if !inStrip}<button aria-label="Picture: brightness, contrast, saturation and ratio" onclick={onpicture}><Icon name="sliders" /><span>Picture</span></button>{/if}
         <button aria-label={focused ? 'Back to grid' : `Focus window ${n}: make it big, others in a strip`} onclick={toggleFocus}>
           <Icon name="focus" /><span>Focus</span></button>
       </div>
@@ -119,7 +122,7 @@
 
 <style>
   .box { position: absolute; inset: 0; overflow: hidden; transform: translateZ(0); background: var(--void); container-type: size; }
-  /* the border over everything, the stripes included */
+  /* the border over everything, the glow included */
   .box::after { content: ''; position: absolute; inset: 0; border: 2px solid transparent; pointer-events: none; z-index: 3; }
   .box.hover::after { border-color: var(--accent); }
   .box.identify::after { border-color: var(--accent); animation: blink 0.5s ease-in-out infinite alternate; }

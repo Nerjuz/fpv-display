@@ -1,24 +1,24 @@
 <script>
-  // One window: Tune (with the channel), Scan, Stats, Settings, then Add window, in the
-  // letterbox opposite the readout. Hidden on idle; a mouse move or a tap brings it back (Shell).
+  // One window: Tune (with the channel), Scan, HUD, Settings, Picture, then Add window, in the
+  // letterbox opposite the HUD. Hidden on idle; a mouse move or a tap brings it back (Shell).
   import Icon from './widgets/Icon.svelte';
-  import { controlsSide, Side } from './lib/readout.js';
+  import { AppState } from './lib/signal.js';
   import { labelAt } from './lib/channels.js';
-  let { shell, app, idle, ontune, onscan, onsettings, onadd } = $props();
+  let { shell, app, idle, ontune, onscan, onhud, onsettings, onpicture, onadd } = $props();
 
-  const side = $derived(controlsSide(app.placement));
   const channel = $derived(app.watched ? labelAt(app.channels, app.watched.hz) : '');
 </script>
 
-<div class="col" class:up={!idle} class:left={side === Side.LEFT} inert={idle} aria-hidden={idle}>
+<div class="col controls" class:up={!idle} class:left={app.settings.readoutPos === 'right'} inert={idle} aria-hidden={idle}>
   <button class="item tall" aria-label="Tune{channel ? `, now ${channel}` : ''}" onclick={ontune}>
     <Icon name="grid" /><span class="two"><span class="small">Tune</span><span class="ch">{channel || '—'}</span></span>
   </button>
   <button class="item" onclick={onscan}><Icon name="spectrum" /><span class="word">Scan</span></button>
-  <button class="item" aria-label="Stats, {app.statsOn ? 'on' : 'off'}" onclick={() => (app.statsOn = !app.statsOn)}>
-    <Icon name={app.statsOn ? 'eye' : 'eye_off'} /><span class="word">Stats</span>
+  <button class="item" aria-label="HUD, {app.settings.readout ? 'on' : 'off'}" onclick={onhud}>
+    <Icon name={app.settings.readout ? 'eye' : 'eye_off'} /><span class="word">HUD</span>
   </button>
   <button class="item" onclick={onsettings}><Icon name="gear" /><span class="word">Settings</span></button>
+  <button class="item" disabled={app.state !== AppState.RUNNING} onclick={onpicture}><Icon name="sliders" /><span class="word">Picture</span></button>
   <div class="rule"></div>
   <button class="item add" onclick={onadd}>
     <Icon name="add_window" /><span class="word">Add window</span>
@@ -33,6 +33,7 @@
   .item { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 12px; background: var(--raised);
     border: 1px solid var(--button-line); color: var(--text); cursor: pointer; text-align: left; }
   .item.tall { height: 60px; }
+  .item:disabled { opacity: 0.5; cursor: default; }
   .item:hover { filter: brightness(1.12); }
   .item:focus-visible { outline: 2px solid var(--accent); }
   .two { display: flex; flex-direction: column; min-width: 0; }

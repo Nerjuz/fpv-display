@@ -1,6 +1,6 @@
 <script>
   // The windows: one fills the page with its button column; 2+ in a grid (gridLayout) with the toolbar, or Focus.
-  // Opens Tune (per window), Scan (per window, shell.openScan) and Settings; keys: Esc, F, S.
+  // Opens Tune (per window), Scan (per window, shell.openScan) and Settings; keys: Esc, F, H, S.
   import Window from './Window.svelte';
   import SideColumn from './SideColumn.svelte';
   import GridToolbar from './GridToolbar.svelte';
@@ -13,8 +13,10 @@
   import { AppState } from './lib/signal.js';
   let { shell, debug = false } = $props();
 
+  const COLUMN = 168 + 12; // SideColumn's width and its margin, px: the Stats make room for it
   let tuneId = $state(null); // the TunePanel over this window
   let settingsPage = $state(null); // the SettingsDialog at this page ('video' | 'link' | 'windows' | 'about')
+  let slidersId = $state(null); // the picture's sliders are open over this window
   let hoverId = $state(null); // the window under the mouse: S toggles its stats
   let idle = $state(false);
   let idleTimer = 0;
@@ -30,11 +32,18 @@
   });
   const grid = $derived(gridLayout(Math.max(count, 1), shell.free, focusIndex));
   const tuneWin = $derived(byId(tuneId));
-  const running = $derived(shell.windows.some((w) => w.app.state === AppState.RUNNING));
+  const running = $derived(shell.windows.some((w) => w.app.state === AppState.RUNNING || w.app.unplugged)); // (the last frame, with its HUD)
   const dialogOpen = $derived(tuneWin != null || settingsPage != null || shell.scanId != null);
 
   // Tune goes when its window stops running: hidden but still open, it would hold F and S and come back after a replug
   $effect(() => { if (tuneWin && tuneWin.app.state !== AppState.RUNNING) tuneId = null; });
+
+  // the sliders go when anything else opens, and with their window: closed, no longer running, or a small one in the strip
+  $effect(() => {
+    if (slidersId == null) return;
+    const i = shell.windows.findIndex((w) => w.id === slidersId);
+    if (dialogOpen || shell.windows[i]?.app.state !== AppState.RUNNING || (focusIndex != null && focusIndex !== i)) slidersId = null;
+  });
 
   // Settings › Windows › Layout = Focus: the first window is focused when a second one opens
   let many = false;
@@ -64,16 +73,21 @@
   const toggleFullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
 
   function closeTop() {
-    if (settingsPage) settingsPage = null;
+    if (slidersId != null) slidersId = null;
+    else if (settingsPage) settingsPage = null;
     else if (tuneId != null) tuneId = null;
     else if (shell.scanId != null) shell.closeScan(null);
   }
+
+  // one setting for all windows, so any window's has it
+  const toggleHud = () => shell.setPref('readout', !shell.windows[0].app.settings.readout);
 
   function keydown(e) {
     if (e.target.closest?.('input, textarea')) return;
     const a = keyAction(e, { dialogOpen, running });
     if (a === 'close') closeTop();
     else if (a === 'fullscreen') toggleFullscreen();
+    else if (a === 'hud') toggleHud();
     else if (a === 'stats') {
       const w = byId(hoverId) ?? (count === 1 ? shell.windows[0] : null);
       if (w) w.app.statsOn = !w.app.statsOn;
@@ -97,6 +111,8 @@
     <div class="cell" style:grid-column={grid.cells[i].col} style:grid-row={grid.cells[i].row}
       onpointerenter={() => (hoverId = win.id)} onpointerleave={() => hoverId === win.id && (hoverId = null)} role="presentation">
       <Window {shell} {win} n={i + 1} focused={focusIndex === i} inStrip={focusIndex != null && focusIndex !== i}
+        aside={count === 1 && !idle && slidersId == null ? COLUMN : 0} sliders={slidersId === win.id}
+        onpicture={() => (slidersId = win.id)} onslidersclose={() => (slidersId = null)}
         ontune={() => openTune(win.id)} onscan={() => openScan(win.id)} />
       {#if tuneId === win.id && win.app.state === AppState.RUNNING}
         <TunePanel n={i + 1} channels={win.app.channels} recent={shell.prefs.recent} current={win.app.watched} lowBand={shell.prefs.lowBand}
@@ -117,10 +133,11 @@
 </div>
 
 {#if count === 1}
-  <SideColumn {shell} app={shell.windows[0].app} {idle} ontune={() => openTune(shell.windows[0].id)}
-    onscan={() => openScan(shell.windows[0].id)} onsettings={() => openSettings()} onadd={add} />
+  <SideColumn {shell} app={shell.windows[0].app} idle={idle || slidersId != null} ontune={() => openTune(shell.windows[0].id)}
+    onscan={() => openScan(shell.windows[0].id)} onhud={toggleHud} onsettings={() => openSettings()}
+    onpicture={() => (slidersId = shell.windows[0].id)} onadd={add} />
 {:else if count >= 2 && focusIndex == null}
-  <GridToolbar {shell} {idle} onsettings={() => openSettings()} onadd={add} onwindows={() => openSettings('windows')} />
+  <GridToolbar {shell} idle={idle || slidersId != null} onsettings={() => openSettings()} onadd={add} onwindows={() => openSettings('windows')} />
 {/if}
 
 {#if note}<div class="note" role="status">{note}</div>{/if}

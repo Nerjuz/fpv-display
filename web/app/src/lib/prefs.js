@@ -25,8 +25,20 @@ export function browserStorage(g = globalThis) {
   }
 }
 
+/** The picture's look, -100 to 100 each (the radio's look command, in this order) */
+export const LOOK = ['brightness', 'contrast', 'saturation'];
+
+/** A window's picture from what was stored (or its settings; anything unknown: plain). wide: 16:9, not 4:3 (an analog
+ *  signal does not say which). */
+export const pictureFrom = (v) => ({
+  ...Object.fromEntries(LOOK.map((k) => [k, typeof v?.[k] === 'number' ? Math.round(Math.min(Math.max(v[k], -100), 100)) : 0])),
+  wide: v?.wide === true,
+});
+
 export function makePrefs(storage) {
+  const unsaved = new Map(); // what the storage would not take: it holds for this page
   const read = (k) => {
+    if (unsaved.has(k)) return unsaved.get(k);
     try {
       const v = storage?.getItem(`kepyur.${k}`);
       return v == null ? undefined : JSON.parse(v);
@@ -36,8 +48,11 @@ export function makePrefs(storage) {
   };
   const write = (k, v) => {
     try {
-      storage?.setItem(`kepyur.${k}`, JSON.stringify(v));
-    } catch {}
+      storage.setItem(`kepyur.${k}`, JSON.stringify(v));
+      unsaved.delete(k);
+    } catch {
+      unsaved.set(k, v);
+    }
   };
   const bool = (k, d) => (typeof read(k) === 'boolean' ? read(k) : d);
 
@@ -80,6 +95,9 @@ export function makePrefs(storage) {
     /** the last session's windows: at most 4 hz (null = idle) */
     get session() { const v = read('session'); return Array.isArray(v) ? v.slice(0, 4) : []; },
     set session(v) { write('session', v); },
+    /** their pictures (pictureFrom), in the same order */
+    get pictures() { const v = read('pictures'); return Array.isArray(v) ? v.slice(0, 4).map(pictureFrom) : []; },
+    set pictures(v) { write('pictures', v); },
     get last() {
       const hz = read('last_hz'); // (an older "last_kind" is left unread)
       return typeof hz === 'number' ? { hz } : null;

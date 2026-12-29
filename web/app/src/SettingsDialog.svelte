@@ -14,12 +14,11 @@
   let dev = $state(false);
   const PAGES = [['video', 'Video'], ['link', 'Link status'], ['windows', 'Windows'], ['about', 'About']];
   const modes = ['combine', 'best'];
-  const positions = ['left', 'right', 'top', 'bottom'];
   const rates = ['10', '20', '40', 'auto'];
   // prefs are not reactive: the dialog keeps what it shows
   const s = $state(stored());
   function stored(p = shell.prefs) {
-    return { stabilize: p.stabilize, ridge: p.ridge, analogRate: p.analogRate, diversity: p.diversity, readout: p.readout, readoutPos: p.readoutPos,
+    return { stabilize: p.stabilize, ridge: p.ridge, analogRate: p.analogRate, diversity: p.diversity, readout: p.readout,
       layout: p.layout, startWindows: p.startWindows };
   }
 
@@ -27,7 +26,7 @@
   const many = $derived(count >= 2);
   const rc = $derived(rateControl(s.analogRate, count));
   const rateNow = $derived(many ? '' : analogRateLabel(s.analogRate, shell.windows[0]?.app.status?.watchMsps ?? 0));
-  // About's per-window parts (adapter, log, USB test): the picked window, else the first
+  // About's per-window parts (adapter, log, USB test, Stats): the picked window, else the first
   let pickId = $state(null);
   const pickN = $derived(Math.max(0, shell.windows.findIndex((w) => w.id === pickId)));
   const app = $derived(shell.windows[pickN]?.app);
@@ -35,11 +34,10 @@
   const build = typeof __BUILD__ === 'string' ? __BUILD__ : 'dev';
   let copied = $state(false);
 
-  /** A video or link status setting: stored once, sent to every window (one window's failure does not stop the rest). */
+  /** A video or link status setting. */
   function set(key, v) {
-    shell.prefs[key] = v;
-    s[key] = shell.prefs[key];
-    for (const w of shell.windows) w.app.setPref(key, v).catch(() => {});
+    shell.setPref(key, v);
+    s[key] = v;
   }
 
   function setLayout(v) {
@@ -107,14 +105,8 @@
       {:else if page === 'link'}
         <h2>Link status</h2><p class="sub">Channel · frequency, signal A and B, FPS and latency.</p>
         <div class="row">
-          <div class="col"><div class="head"><b>Show on video</b></div><p>Shown on the video view at all times.</p></div>
+          <div class="col"><div class="head"><b>Show on video</b></div><p>Shown on the video view at all times. To move it, drag it to another side of the picture.</p></div>
           <Toggle label="Show link status on video" checked={s.readout} onchange={(v) => set('readout', v)} />
-        </div>
-        <div class="row">
-          <div class="col"><div class="head"><b>Position</b></div>
-            <p>Left and right sit in the black bars beside a 4:3 picture, stacked. Top and bottom run along the screen edge in one line.</p></div>
-          <div class="w300"><Segmented options={['Left', 'Right', 'Top', 'Bottom']} selected={Math.max(positions.indexOf(s.readoutPos), 0)}
-            label="Position" onselect={(i) => set('readoutPos', positions[i])} /></div>
         </div>
       {:else if page === 'windows'}
         <h2>Windows</h2><p class="sub">One window per adapter. Plug in another adapter to add a window.</p>
@@ -162,7 +154,7 @@
         <div class="row"><div class="col"><div class="head"><b>Kepyur</b></div><p>Version</p></div><span class="mono">{build}</span></div>
         {#if many}
           <div class="row">
-            <div class="col"><div class="head"><b>Window</b></div><p>The adapter, log and USB test below are this window's.</p></div>
+            <div class="col"><div class="head"><b>Window</b></div><p>The adapter, log, USB test and Stats below are this window's.</p></div>
             <div class="w200"><Segmented options={shell.windows.map((_, i) => String(i + 1))} selected={pickN} label="Window"
               onselect={(i) => (pickId = shell.windows[i].id)} /></div>
           </div>
@@ -185,6 +177,10 @@
                 <p>Measures adapter throughput for bug reports. For developers.{many ? ' One window only.' : ''}</p>
                 {#if app?.testLine}<p class="mono2">{app.testLine}</p>{/if}</div>
               <Button label="Run test" small disabled={many || !app || app.testLine != null} onclick={() => app.startUsbTest()} />
+            </div>
+            <div class="row">
+              <div class="col"><div class="head"><b>Stats</b></div><p>Radio and decoder figures beside the picture. Not saved.</p></div>
+              <Toggle label="Stats" checked={app?.statsOn ?? false} onchange={(v) => { if (app) app.statsOn = v; }} />
             </div>
           </div>
         {/if}
@@ -231,7 +227,6 @@
   .w200 { width: 200px; flex: none; }
   .w220 { width: 220px; flex: none; }
   .w240 { width: 240px; flex: none; }
-  .w300 { width: 300px; flex: none; }
   .now { font-weight: 600; }
   .cards { display: flex; gap: 8px; flex: none; }
   .card { width: 112px; padding: 8px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); color: var(--text); cursor: pointer;

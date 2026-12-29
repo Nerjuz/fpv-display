@@ -116,3 +116,19 @@ test('session_rejects_bad_values', () => {
   expect(makePrefs(memory({ 'kepyur.session': '[1,2,3,4,5]' })).session).toEqual([1, 2, 3, 4]);
   expect(makePrefs(memory({ 'kepyur.layout': '"x"', 'kepyur.start_windows': '3' })).layout).toBe('grid');
 });
+
+test('pictures_one_for_each_window', () => {
+  const s = memory();
+  const p = makePrefs(s), plain = { brightness: 0, contrast: 0, saturation: 0, wide: false };
+  expect(p.pictures).toEqual([]);
+  p.pictures = [plain, { brightness: 35, contrast: -20, saturation: 100, wide: true }];
+  expect(makePrefs(s).pictures).toEqual([plain, { brightness: 35, contrast: -20, saturation: 100, wide: true }]);
+});
+
+test('a_bad_picture_is_held', () => {
+  const at = (v) => makePrefs(memory({ 'kepyur.pictures': v })).pictures;
+  expect(['["abc"]', '[{"brightness":"abc"}]', '[{"brightness":500}]', '[{"brightness":-500}]', '[{"brightness":12.6}]', '[null]'].map((v) => at(v)[0].brightness)).toEqual([0, 0, 100, -100, 13, 0]);
+  expect(at('[{"wide":"yes"}]')[0].wide).toBe(false);
+  expect(at('{"brightness":3}')).toEqual([]); expect(at('oops')).toEqual([]);
+  expect(at('[1,2,3,4,5]').length).toBe(4);
+});
