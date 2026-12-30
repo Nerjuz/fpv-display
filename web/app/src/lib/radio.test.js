@@ -377,7 +377,7 @@ test('multi_reconnect_mid_flight_rewatches_its_own_channel', async () => {
   expect(s.app.state).toBe(AppState.NO_ADAPTER);
   s.worker.sent.length = 0;
   await s.app.connect(false);
-  expect(s.worker.sent).toContain('watch 5658000000');
+  expect(s.worker.sent).toContain('watch 5658000000 0');
 });
 
 // a watch: the radio restarts it at the new rate itself (Radio::set_narrow), so a pick whose status has not come yet
@@ -423,7 +423,7 @@ test('survey_then_close_resumes', async () => {
   s.app.survey(false);
   expect(s.worker.sent.at(-1)).toBe('survey 0');
   s.app.endSurvey(null);
-  expect(s.worker.sent.at(-1)).toBe('watch 5658000000');
+  expect(s.worker.sent.at(-1)).toBe('watch 5658000000 0');
 
   const idle = setup();
   await idle.app.connect(false);
@@ -432,7 +432,7 @@ test('survey_then_close_resumes', async () => {
   idle.app.endSurvey(null);
   expect(idle.worker.sent.at(-1)).toBe('stop');
   idle.app.endSurvey(5769e6);
-  expect(idle.worker.sent.at(-1)).toBe('watch 5769000000');
+  expect(idle.worker.sent.at(-1)).toBe('watch 5769000000 0');
 });
 
 test('survey_again_keeps_the_channel_to_go_back_to', async () => {
@@ -443,7 +443,7 @@ test('survey_again_keeps_the_channel_to_go_back_to', async () => {
   s.worker.emit({ ev: 'status', st: { ...watchStatus, mode: 'scan', watch: undefined, watch_hz: 0 } }); // nothing watched while it scans
   s.app.survey(true); // the Low band toggle, or Scan after Stop
   s.app.endSurvey(null);
-  expect(s.worker.sent.at(-1)).toBe('watch 5658000000');
+  expect(s.worker.sent.at(-1)).toBe('watch 5658000000 0');
 });
 
 test('sliders_and_the_band_picture_do_not_fill_the_log', async () => {

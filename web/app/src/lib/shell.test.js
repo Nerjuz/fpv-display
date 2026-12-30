@@ -180,13 +180,13 @@ test('fill_gives_idle_windows_channels', async () => {
   s.shell.openScan(w1.id);
   expect(s.workers[0].sent.at(-1)).toBe('survey 0');
   s.workers[0].emit(scanning([R4, R1, F4]));
-  expect(watches(s.workers[1])).toEqual(['watch 5658000000']);
-  expect(watches(s.workers[2])).toEqual(['watch 5800000000']);
+  expect(watches(s.workers[1])).toEqual(['watch 5658000000 0']);
+  expect(watches(s.workers[2])).toEqual(['watch 5800000000 0']);
   s.workers[0].emit(scanning([R4, R1, F4])); // handed out already: not again
   expect(watches(s.workers[1]).length + watches(s.workers[2]).length).toBe(2);
   s.shell.closeScan(null);
   expect(s.shell.scanId).toBe(null);
-  expect(s.workers[0].sent.at(-1)).toBe('watch 5769000000'); // back to its channel
+  expect(s.workers[0].sent.at(-1)).toBe('watch 5769000000 0'); // back to its channel
 });
 
 test('fill_off_assigns_nothing', async () => {
@@ -228,7 +228,7 @@ test('last_session_with_fewer_adapters', async () => {
   s.prefs.startWindows = 'last';
   await s.shell.start();
   expect(s.shell.windows.length).toBe(2);
-  expect(s.workers[0].sent).toContain('watch 5658000000');
+  expect(s.workers[0].sent).toContain('watch 5658000000 0');
   expect(watches(s.workers[1])).toEqual([]);
 });
 
@@ -274,7 +274,7 @@ test('replug_reconnects_the_unplugged_window', async () => {
   await vi.waitFor(() => expect(s.shell.windows[1].app.state).toBe(AppState.RUNNING));
   const two = s.order.filter((l) => l.startsWith('1 ')).map((l) => l.slice(2));
   expect(two).toContain('open');
-  expect(two.at(-1)).toBe('watch 5769000000');
+  expect(two.at(-1)).toBe('watch 5769000000 0');
   expect(s.order.filter((l) => l.startsWith('0 '))).toEqual([]); // window 1 untouched
 });
 
@@ -354,7 +354,7 @@ test('fill_skips_a_pilot_not_heard_lately', async () => {
   const s = await three();
   s.shell.openScan(s.shell.windows[0].id);
   s.workers[0].emit(scanning([{ ...R1, age_s: 600 }, { ...F4, age_s: 2 }]));
-  expect(watches(s.workers[1])).toEqual(['watch 5800000000']);
+  expect(watches(s.workers[1])).toEqual(['watch 5800000000 0']);
   expect(watches(s.workers[2])).toEqual([]);
 });
 
