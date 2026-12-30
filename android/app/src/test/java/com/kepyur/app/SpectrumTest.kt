@@ -6,7 +6,7 @@ import org.junit.Test
 class SpectrumTest {
     private val raceband = listOf(5658, 5695, 5732, 5769, 5806, 5843, 5880, 5917).mapIndexed { i, m -> Channel("R${i + 1}", m) }
     private val low = (1..8).map { Channel("L$it", 5300 + it * 20) }
-    private fun pilot(mhz: Double) = Pilot(mhz, "R1", "PAL", 3, 0)
+    private fun pilot(mhz: Double) = Pilot(Native.ANALOG, mhz, "R1", "PAL", 3, 0)
 
     @Test fun parse_spectrum() {
         val s = parseSpectrum("""{"first_mhz":5630.0,"bin_mhz":0.5,"at_mhz":5652.0,"db":[1.5,null]}""")!!
@@ -51,9 +51,9 @@ class SpectrumTest {
     @Test fun labels_named_as_the_list_row() {
         val db = FloatArray(40) { 1f }.also { it[10] = 20f }
         val s = Spectrum(5800.0, 0.5, 0.0, db)
-        val named = Pilot(5805.0, "A4", "PAL", 3, 0)
+        val named = Pilot(Native.ANALOG, 5805.0, "A4", "PAL", 3, 0)
         assertEquals("A4 5805", peakLabels(listOf(named), s, spectrumAxis(false), raceband)[0].text)
-        val blank = Pilot(5806.0, "", "PAL", 3, 0)
+        val blank = Pilot(Native.ANALOG, 5806.0, "", "PAL", 3, 0)
         assertEquals("R5 5806", peakLabels(listOf(blank), s, spectrumAxis(false), raceband)[0].text)
     }
 

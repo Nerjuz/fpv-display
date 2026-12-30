@@ -50,8 +50,9 @@ class XrScreen {
     int take_wide();
     // A pinch took the record button, once each.
     bool take_record();
-    // The camera's rate (pictures a second, 0: not known): the headset's refresh follows it.
-    void follow_video(int fps);
+    // The camera's rate (pictures a second, 0: not known): the headset's refresh follows it. wide: its
+    // picture is 16:9, not 4:3 (view_size.hpp).
+    void follow_video(int fps, bool wide = false);
     // From a picture posted to its layer until the panel lights it (ms, from one headset's measurement; 0 before
     // the first frame): the latency's "screen" stage.
     float screen_ms() const;

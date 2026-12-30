@@ -1,21 +1,23 @@
 // kp_live: kepyur's radio (scan / watch / stream test) on the desktop with the adapter plugged in; kp_sim is the
 // same program against a recording played back as a tunable adapter (tools/sim_receiver.cpp).
-//   kp_live --scan                          scan, then watch the best pilot
+//   kp_live --scan [analog|hdz|both]        scan for those systems (default both), then watch the best pilot
 //   kp_live --survey                        the looping scan (Radio::survey: pass after pass, nothing watched)
 //   ... --low-band-at S                     after S seconds, the looping scan goes over to the low band
-//   kp_live --watch 5769                    watch one frequency (MHz), whether or not anything is there
+//   kp_live --watch 5769 [--kind analog|hdz]  watch one frequency (MHz) as that system (default analog), whether
+//                                           or not anything is there
 //   kp_live --test 1 60                     stream test: rate_sel (1 = 40 MS/s, 2 = 20 MS/s), seconds
 //   kp_live --idle                          open the adapter and stay idle (the stream runs, nothing tuned)
 //   ... --antennas 2|best                   both of the adapter's antennas: combined, or the better one at a
 //                                           time (default 1: antenna A)
 //   ... --snapshots PREFIX                  each picture of a listed channel, as PREFIX-NAME-NUMBER.ppm
 //   ... --stop-after S                      end the scan after S seconds (watch what it found, else idle)
-//   ... --retune S MHZ                      after S seconds, watch MHZ instead
-//   ... --rate 40|20|10|auto                the watch's sample rate, MS/s (default 20; auto: Radio::set_watch_rate)
-//   ... --gain DB|auto                      fixed gain, or Auto (the default)
+//   ... --retune S MHZ                      after S seconds, watch MHZ instead (the same kind)
+//   ... --rate 40|20|10|auto                an analog watch's sample rate, MS/s (default 20; auto: Radio::set_watch_rate)
+//   ... --gain DB|auto                      fixed gain, or each system's own way (the default)
 //   ... --record SECONDS PREFIX             save the first SECONDS of the watch as PREFIX.cs16 + .json (two
 //                                           antennas: + PREFIX-b.cs16), then stop
-//   ... --strips                            the watched picture in strips as it is decoded (Radio::set_strips);
+//   ... --strips [ROWS]                     the watched picture in strips as it is decoded (Radio::set_strips;
+//                                           ROWS: HDZero's strip size in picture rows, 10 unless given);
 //                                           --frames still writes whole pictures, each put together from its strips
 //   ... --stabilize                         the watched picture steadied (Radio::set_stabilize: Settings' Stabilize)
 //   ... --ridge                             Settings' Weak signal boost (Radio::set_ridge)
@@ -23,7 +25,7 @@
 //                                           multi-window mode)
 //   ... --narrow-at S                       after S seconds, --narrow (a second web window opening)
 //   ... --frames | ffplay -f rawvideo -pixel_format rgb0 -video_size 720x484 -framerate 60 -fflags nobuffer -i -
-//                                           (PAL: 720x576)
+//                                           (PAL: 720x576; HDZero: 960x720 or 720x540)
 // Status JSON goes to stderr once a second; on exit, `spectrum ` and the band picture's JSON (5630..5955 MHz).
 #include <map>
 #include <algorithm>
@@ -47,16 +49,24 @@ static std::atomic<bool> g_stop{false};
 int main(int argc, char **argv) {
   std::string mode = "scan";
   double mhz = 5769, secs = 60, rec_secs = 0, stop_after = -1, retune_s = -1, retune_mhz = 0, low_band_at = -1, narrow_at = -1, gain = Radio::kGainAuto, rest_from = -1, rest_to = -1;
+  int systems = kBoth;
+  Kind kind = Kind::Analog;
+  const auto is_hdz = [](const std::string &v) { return v == "hdz" || v == "hdzero"; };
   std::string rec_prefix, snap_prefix;
   uint64_t snap_last = 0;
-  int rate = 1, watch_rate = 2;
+  int rate = 1, watch_rate = 2, strip_rows = 0;
   Diversity diversity = Diversity::One;
   bool frames = false, strips = false, stabilize = false, ridge = false, undc = true, narrow = false;
   for (int i = 1; i < argc; i++) {
     const std::string k = argv[i];
-    if (k == "--scan") mode = "scan";
+    if (k == "--scan") {
+      mode = "scan";
+      const std::string v = i + 1 < argc ? argv[i + 1] : "";
+      if (v == "analog" || v == "both" || is_hdz(v)) systems = v == "analog" ? kAnalog : v == "both" ? kBoth : kHdz, i++;
+    }
     else if (k == "--survey") mode = "survey";
     else if (k == "--idle") mode = "idle";
+    else if (k == "--kind" && i + 1 < argc) kind = is_hdz(argv[++i]) ? Kind::Hdz : Kind::Analog;
     else if (k == "--narrow-at" && i + 1 < argc) narrow_at = std::atof(argv[++i]);
     else if (k == "--low-band-at" && i + 1 < argc) low_band_at = std::atof(argv[++i]);
     else if (k == "--gain" && i + 1 < argc) gain = std::string(argv[++i]) == "auto" ? Radio::kGainAuto : std::atof(argv[i]);
@@ -72,7 +82,10 @@ int main(int argc, char **argv) {
     else if (k == "--rest" && i + 2 < argc) { rest_from = std::atof(argv[++i]); rest_to = std::atof(argv[++i]); }
     else if (k == "--frames") frames = true;
     else if (k == "--no-undc") undc = false;
-    else if (k == "--strips") strips = true;
+    else if (k == "--strips") {
+      strips = true;
+      if (i + 1 < argc && std::atoi(argv[i + 1]) > 0) strip_rows = std::atoi(argv[++i]);
+    }
     else if (k == "--stabilize") stabilize = true;
     else if (k == "--ridge") ridge = true;
     else if (k == "--narrow") narrow = true;
@@ -83,8 +96,8 @@ int main(int argc, char **argv) {
     else if (k == "--record" && i + 2 < argc) { rec_secs = std::atof(argv[++i]); rec_prefix = argv[++i]; }
     else if (k == "-v") set_log_debug(true);
     else {
-      std::fprintf(stderr, "usage: kp_live [--scan [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --idle | --watch MHZ [--retune SECONDS MHZ] [--rest FROM TO (s)] | --test RATE_SEL SECONDS] "
-                           "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips] [--stabilize] [--ridge] [--narrow] [--narrow-at SECONDS] [--snapshots PREFIX] [-v]\n");
+      std::fprintf(stderr, "usage: kp_live [--scan [analog|hdz|both] [--stop-after SECONDS] | --survey [--low-band-at SECONDS] | --idle | --watch MHZ [--kind analog|hdz] [--retune SECONDS MHZ] [--rest FROM TO (s)] | --test RATE_SEL SECONDS] "
+                           "[--antennas 1|2|best] [--rate 40|20|10|auto] [--gain DB|auto] [--record SECONDS PREFIX] [--frames] [--strips [ROWS]] [--stabilize] [--ridge] [--narrow] [--narrow-at SECONDS] [--snapshots PREFIX] [-v]\n");
       return 2;
     }
   }
@@ -117,10 +130,11 @@ int main(int argc, char **argv) {
   radio.set_stabilize(stabilize);
   radio.set_ridge(ridge);
   radio.set_blind_spot_repair(undc);
+  if (strip_rows) radio.set_hdz_strip_rows(strip_rows);
   if (rec_secs > 0) radio.record(rec_secs, rec_prefix);
-  if (mode == "scan") radio.scan();
+  if (mode == "scan") radio.scan(systems);
   else if (mode == "survey") radio.survey(false);
-  else if (mode == "watch") radio.watch(mhz * 1e6);
+  else if (mode == "watch") radio.watch(mhz * 1e6, kind);
   else if (mode == "test") radio.stream_test(rate, secs);
   const auto t0 = std::chrono::steady_clock::now();
   for (int tick = 1; !g_stop; tick++) {
@@ -130,7 +144,7 @@ int main(int argc, char **argv) {
       stop_after = -1;
     }
     if (retune_s >= 0 && std::chrono::steady_clock::now() - t0 > std::chrono::duration<double>(retune_s)) {
-      radio.watch(retune_mhz * 1e6);
+      radio.watch(retune_mhz * 1e6, kind);
       retune_s = -1;
     }
     if (rest_from >= 0) {

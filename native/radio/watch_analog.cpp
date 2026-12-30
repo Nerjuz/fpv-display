@@ -134,7 +134,7 @@ void Radio::auto_step(double hz) {
   KP_LOGW("radio: Auto: %s: %.0f MS/s from now on", why.c_str(), wsdr::Receiver::rate_of(rate) / 1e6);
   _fe.reset();
   _gen_seen = ~0u;
-  tune(hz, !_superspeed && rate == 1 ? 2 : rate);
+  tune(hz, !_superspeed && rate == 1 ? 2 : rate, Kind::Analog);
 }
 
 // Auto gain (analog_gain.h AnalogGain, fpvDROID's GainControl::watch as kepyur has it): the watched stream's size,
@@ -430,7 +430,7 @@ void Radio::place_narrow(double hz) {
   }
   _fe.reset();
   _gen_seen = ~0u;
-  tune(hz, 3);
+  tune(hz, 3, Kind::Analog);
 }
 
 void Radio::decode_analog_loop() {
@@ -503,7 +503,7 @@ void Radio::decode_analog_loop() {
 
 // Decode thread, from inside decode(): a frame is complete. The block in hand carried the end of its field.
 void Radio::on_frame(const Frame &f) {
-  if (_raw && _live) _raw(f);
+  if (_raw && _live == static_cast<int>(Kind::Analog)) _raw(f);
   // Stabilize: a whole field goes on steadied (strips are off with it, but one on its way may still come: as it is).
   // Ahead of the latency's reading, so its time is in `decode`.
   const uint8_t *steadied = nullptr;
@@ -520,7 +520,7 @@ void Radio::on_frame(const Frame &f) {
   const bool strip = f.y1 - f.y0 < f.height;
   _lat_sum[4] += (strip ? (f.y1 - f.y0) / 4.0 : f.std->field_lines + 0.5 - f.std->window.first_line - f.std->window.lines / 2.0) * f.std->T_us / 1e3;
   _lat_n++;
-  if (!_live) return;
+  if (_live != static_cast<int>(Kind::Analog)) return;
   if (!steadied) return _frames(f);
   Frame g = f;
   g.data = steadied;
@@ -605,6 +605,7 @@ void Radio::scan_analog_done() {
     if (!vc.video) continue;
     Pilot pl;
     pl.id = ++_pilot_id;
+    pl.kind = Kind::Analog;
     pl.hz = mhz * 1e6;
     const auto *ch = nearest_channel(mhz);
     pl.name = ch ? ch->name : "";

@@ -32,8 +32,8 @@ fun isStale(p: Pilot) = p.ageS > LIVE_S
 
 // pilots come only from scans: a channel watched from Last used or by hand gets a row of its own, first
 fun panelRows(pilots: List<Pilot>, w: Watch?): List<Pilot> =
-    if (w == null || pilots.any { abs(it.mhz - w.mhz) < 4 }) pilots
-    else listOf(Pilot(w.mhz, w.name, "", w.bars, 0)) + pilots
+    if (w == null || pilots.any { it.kind == w.kind && abs(it.mhz - w.mhz) < 4 }) pilots
+    else listOf(Pilot(w.kind, w.mhz, w.name, "", w.bars, 0)) + pilots
 
 fun countText(mode: String, n: Int): String = when (mode) { "scan" -> "$n on air"; "idle" -> "paused"; else -> "" }
 
@@ -159,7 +159,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         if (showLast && last != this.last) {
             this.last = last
             lastName.put(channelLabel(nearestChannel(channels, last!!.hz / 1e6)?.name ?: "", last.hz / 1e6))
-            lastBadge.removeAllViews(); lastBadge.addView(sourceBadge(context, "Analog"))
+            lastBadge.removeAllViews(); lastBadge.addView(sourceBadge(context, last.kind, "Analog"))
         }
         count.put(countText(s.mode, s.pilots.size))
         stop.visibility = if (scanning) VISIBLE else GONE
@@ -181,7 +181,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         }
         for ((i, r) in items.withIndex()) {
             val p = ps[i]
-            val on = watching != null && abs(watching.hz - p.mhz * 1e6) < 4e6
+            val on = watching != null && watching.kind == p.kind && abs(watching.hz - p.mhz * 1e6) < 4e6
             val pic = picture(p.pic)
             if (r.shown !== pic) { r.shown = pic; r.pic.setImageBitmap(pic) }
             r.pic.alpha = if (isStale(p)) 0.35f else 1f
@@ -206,7 +206,7 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
 
     private fun sameRows(ps: List<Pilot>) = ps.size == items.size && items.indices.all {
         val a = items[it].p; val b = ps[it]
-        a.mhz == b.mhz && a.name == b.name && a.std == b.std
+        a.kind == b.kind && a.mhz == b.mhz && a.name == b.name && a.std == b.std
     }
 
     private fun row(p: Pilot, channels: List<Channel>): Row {
@@ -222,7 +222,10 @@ class ChannelPanel(ctx: Context, private val onPick: (Pilot) -> Unit, onRescan: 
         }
         v.addView(pic, LayoutParams(dp(76f), dp(43f)).apply { marginStart = dp(9f) })
         val name = label(context, pilotLabel(p, channels), 15f, 600, K.TEXT, mono = true)
-        v.addView(name, LayoutParams(0, -2, 1f).apply { marginStart = dp(12f) })
+        val col = LinearLayout(context).apply { orientation = VERTICAL }
+        col.addView(name)
+        col.addView(sourceBadge(context, p.kind, p.std.ifEmpty { "Analog" }), LayoutParams(-2, -2).apply { topMargin = dp(4f) })
+        v.addView(col, LayoutParams(0, -2, 1f).apply { marginStart = dp(12f) })
         val bars = SignalBars(context)
         v.addView(bars, LayoutParams(-2, -2).apply { marginStart = dp(10f); marginEnd = dp(16f) })
         return Row(p, v, bar, pic, name, bars)

@@ -75,6 +75,7 @@ struct XrScreen::Impl {
     std::atomic<bool> view_passthrough{false}, menu_request{false};
     std::atomic<float> view_opacity{1};
     std::atomic<int> video_fps{0};
+    std::atomic<bool> video_wide{false};
     std::atomic<float> screen_ms{0};
     // Where the screen hangs, and whether that is news for the settings.
     Hang hang;
@@ -373,7 +374,7 @@ void XrScreen::Impl::make_passthrough() {
 jobject XrScreen::picture_surface() const { return d_->picture_surface; }
 jobject XrScreen::overlay_surface() const { return d_->overlay_surface; }
 
-void XrScreen::follow_video(int fps) { d_->video_fps = fps; }
+void XrScreen::follow_video(int fps, bool wide) { d_->video_fps = fps, d_->video_wide = wide; }
 float XrScreen::screen_ms() const { return d_->screen_ms; }
 
 void XrScreen::set_view(bool passthrough, float opacity) {
@@ -606,7 +607,7 @@ bool XrScreen::frame() {
 
     d.place_frame(fs.predictedDisplayTime);
     const Placement& place = d.hang.place();
-    const Quads q = quads(kScreenDeg, kScreenM * place.size, d.strip_as_set().wide);
+    const Quads q = quads(kScreenDeg, kScreenM * place.size, d.strip_as_set().wide || d.video_wide);
     const Q turn = place.facing();
     const V3 at = place.pos();
     const XrPosef pose{{turn.x, turn.y, turn.z, turn.w}, {at.x, at.y, at.z}};

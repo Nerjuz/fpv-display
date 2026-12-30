@@ -1,8 +1,8 @@
 #pragma once
-// The Quest's screen of size 1 is kScreenDeg wide at kScreenM (at 4:3; a 16:9 picture is as high). A hand makes it bigger or
-// smaller and moves it nearer or farther: by either it looks between kWidest and kNarrowest. The overlay is a sheet of
-// 1440 x 1080 units around it, 879 of them from the eye at kScreenM, and has its size: the HUD keeps its place by the
-// picture (HudLayout.kt has the same numbers).
+// The Quest's screen of size 1 is kScreenDeg wide at kScreenM (at 4:3; a 16:9 picture is as high, as when an
+// HDZero VTX or the user picks 16:9). A hand makes it bigger or smaller and moves it nearer or farther: by either it
+// looks between kWidest and kNarrowest. The overlay is a sheet of 1440 x 1080 units around it, 879 of them from the
+// eye at kScreenM, and has its size: the HUD keeps its place by the picture (HudLayout.kt has the same numbers).
 #include <algorithm>
 #include <cmath>
 

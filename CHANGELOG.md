@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **HDZero support restored** (phone, Quest and web): scanning, watching (720p60, 540p90, 540p60, 1080p30), 4:3/16:9 aspect switching, VTX temperature readout, and Betaflight/HDZero OSD overlay.
+
 - **The web app has the phone's HUD**: antenna bars beside the picture with the dB at their end, larger channel, fps and
   latency. Drag it to any of the picture's four sides, or move it with the arrow keys once it has the focus. It is
   half the phone's size, larger in small windows so that it can be read; there it lies partly over the video. With several windows each has its own and they move together; the

@@ -8,8 +8,8 @@ export const isOurs = (name, scope) =>
   name.startsWith(prefix(scope)) || (!new URL(scope).pathname.includes('/preview/') && name.startsWith('kepyur-'));
 /** Same-origin GETs only: the site's own files. */
 export const shouldCache = (req, origin) => req.method === 'GET' && new URL(req.url).origin === origin;
-/** Old builds' caches to drop now: none while another window may still run an old build (it loads its fonts
- *  lazily, under names only its own cache has); they go at a later activation with one window or none. */
+/** Old builds' caches to drop now: none while another window may still run an old build (it loads its fonts and
+ *  OSD font lazily, under names only its own cache has); they go at a later activation with one window or none. */
 export const cachesToDelete = (keys, current, windows, scope) =>
   windows > 1 ? [] : keys.filter((k) => isOurs(k, scope) && k !== current);
 /** A PR preview's file, under the main site's scope: the preview's own worker handles it, not this one. */

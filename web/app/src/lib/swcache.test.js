@@ -33,7 +33,7 @@ test('preview_never_deletes_main_caches', () => {
 test('old_caches_kept_while_another_window_runs_them', () => {
   const [a, b] = [cacheName('a', MAIN), cacheName('b', MAIN)];
   const keys = [a, b, 'other'];
-  // the new build's own page and an old tab: the old tab still loads its fonts from a
+  // the new build's own page and an old tab: the old tab still loads its fonts and OSD font from a
   expect(cachesToDelete(keys, b, 2, MAIN)).toEqual([]);
   // only the new page (or none): the old copies go
   expect(cachesToDelete(keys, b, 1, MAIN)).toEqual([a]);

@@ -1,16 +1,19 @@
 <script>
-  // MainActivity's video view: the picture as large as fits (AspectFrame), centred; over it the static; over the whole
-  // window the glow and the HUD. It fills the nearest box that makes a containing block (a window's transform). pill: what
-  // the window says (Window.svelte); single: the only window; inStrip: a small one beside Focus's big one, which has the
-  // glow and the pill alone; aside: px the buttons take at the Stats' side; sliders: the picture's are open (onclose);
-  // onset(key, value): one of them changed; onpos(side): the HUD was moved there.
+  // MainActivity's video view: the picture (4:3, or 16:9 when an HDZero VTX or prefs says so) as large as fits
+  // (AspectFrame), centred; over it the OSD and static; over the whole window the glow and the HUD. It fills the
+  // nearest box that makes a containing block (a window's transform). pill: what the window says (Window.svelte);
+  // single: the only window; inStrip: a small one beside Focus's big one, which has the glow and the pill alone;
+  // aside: px the buttons take at the Stats' side; sliders: the picture's are open (onclose); onset(key, value): one
+  // of them changed; onpos(side): the HUD was moved there.
   import { onMount } from 'svelte';
   import Glow from './Glow.svelte';
   import StaticView from './StaticView.svelte';
   import Hud from './Hud.svelte';
   import Sliders from './Sliders.svelte';
+  import OsdView from './OsdView.svelte';
   import { hudLayout, phoneFit, pictureBox, readoutShown, PIP_HUD } from '../lib/hudlayout.js';
   import { watchBattery } from '../lib/battery.js';
+  import { HDZERO } from '../lib/kinds.js';
   import { AppState } from '../lib/signal.js';
 
   let { app, pill, single = true, inStrip = false, aside = 0, sliders = false, onpos, onset, onclose } = $props();
@@ -20,8 +23,9 @@
   $effect(() => watchBattery((v) => (battery = v)));
 
   const set = $derived(app.settings);
-  const fit = $derived(phoneFit(w, h, set.wide, inStrip ? PIP_HUD : null));
-  const picture = $derived(pictureBox(set.wide));
+  const wide = $derived(app.watched?.kind === HDZERO ? app.aspect > 1.5 : set.wide);
+  const fit = $derived(phoneFit(w, h, wide, inStrip ? PIP_HUD : null));
+  const picture = $derived(pictureBox(wide));
   const pw = $derived(fit ? (picture.r - picture.l) * fit.px : 0);
   const ph = $derived(fit ? (picture.b - picture.t) * fit.px : 0);
   const readout = $derived(app.video != null && readoutShown(app.video, set.readout, inStrip));
@@ -36,6 +40,9 @@
 <div class="stage" bind:clientWidth={w} bind:clientHeight={h}>
   <div class="layer">
     <canvas bind:this={canvas} width="720" height="480" class="video" style:width="{pw}px" style:height="{ph}px"></canvas>
+    {#if app.osdVisible && app.osd}
+      <OsdView osd={app.osd} width={w} height={h} pictureHeight={ph} />
+    {/if}
     <div class="picture" style:width="{pw}px" style:height="{ph}px">
       {#if running && fit && app.video?.showStatic}<StaticView width={pw} height={ph} />{/if}
     </div>

@@ -18,7 +18,7 @@ import kotlin.math.roundToInt
 
 /**
  * Kepyur on the Quest: MainActivity's logic and views in an immersive scene (QuestXr). The picture is a
- * layer the radio draws into; static, the status card, the HUD and the glow around the picture, and the strip
+ * layer the radio draws into; static, OSD, the status card, the HUD and the glow around the picture, and the strip
  * (QuestBar), transparent, are a second layer over it, drawn by a Presentation on a VirtualDisplay whose surface is
  * that layer's. Its views take no input: the scene tells what the hands do to the strip (onXr*).
  */
@@ -34,6 +34,7 @@ class QuestActivity : MainActivity() {
     private var display: VirtualDisplay? = null
     private var presentation: Presentation? = null
     private var fps = -1
+    private var wide = false  // the picture is 16:9 (pictureAspect)
 
     private lateinit var backing: View   // black over the picture while the status card is up: no last frame around it
     private lateinit var bar: QuestBar
@@ -146,7 +147,8 @@ class QuestActivity : MainActivity() {
 
     override fun rendered(rs: RadioStatus) {
         val f = videoFps(rs)
-        if (f != fps) { fps = f; QuestXr.followVideo(f) }
+        val w = pictureAspect > 1.5f
+        if (f != fps || w != wide) { fps = f; wide = w; QuestXr.followVideo(f, w) }
     }
 
     internal fun xrView() = QuestXr.setView(prefs.passthrough, prefs.passthroughPct / 100f)

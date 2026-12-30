@@ -2,14 +2,17 @@
   // Tune for one window: a panel over that window's area (centred over the picture with one window). Recent row, the
   // band grid (L when the low band is on), the current channel in the accent, and a badge on channels other windows watch.
   import Icon from './widgets/Icon.svelte';
-  import { bandGrid, channelLabel, nearestChannel } from './lib/channels.js';
+  import Segmented from './widgets/Segmented.svelte';
+  import { bandGrid, channelLabel, hdzeroUses, nearestChannel } from './lib/channels.js';
+  import { ANALOG, HDZERO } from './lib/kinds.js';
   import { watchersOf } from './lib/windows.js';
   let { n, channels, recent, current, windows, lowBand = false, ontune, onclose } = $props();
 
+  let kind = $state(current?.kind ?? ANALOG);
   const single = $derived(windows.length <= 1);
   const grid = $derived([...bandGrid(channels), ...(lowBand ? [['L', channels.filter((c) => c.name[0] === 'L')]] : [])]
     .filter(([, cs]) => cs.length));
-  const isCurrent = (hz) => current != null && Math.abs(current.hz - hz) <= 1e6;
+  const isCurrent = (hz, k = kind) => current != null && (current.kind ?? ANALOG) === k && Math.abs(current.hz - hz) <= 1e6;
   const others = (hz) => watchersOf(hz, windows, n);
   const seen = $derived([...new Set(grid.flatMap(([, cs]) => cs.flatMap((c) => others(c.mhz * 1e6))))].sort());
   const name = (hz) => nearestChannel(channels, hz / 1e6)?.name ?? '';
@@ -19,6 +22,7 @@
   <header>
     {#if !single}<span class="num">{n}</span>{/if}
     <h1>{single ? 'Tune' : `Tune window ${n}`}</h1>
+    <div class="seg"><Segmented options={['Analog', 'HDZero']} bind:selected={kind} height={32} label="System" /></div>
     <span class="fill"></span>
     <button class="x" aria-label="Close tune" onclick={onclose}>
       <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9" /></svg>
@@ -27,9 +31,9 @@
   <div class="rrow">
     <span class="rhead"><Icon name="clock" size={14} />Recent</span>
     {#each recent as t}
-      {@const on = isCurrent(t.hz)}
+      {@const on = isCurrent(t.hz, t.kind ?? ANALOG)}
       <button class="rbtn" class:on aria-label="{channelLabel(name(t.hz), t.hz / 1e6)}{on ? ', tuned' : ''}" onclick={() => ontune(t)}>
-        {name(t.hz) ? `${name(t.hz)} · ` : ''}{Math.round(t.hz / 1e6)}
+        {name(t.hz) ? `${name(t.hz)} · ` : ''}{Math.round(t.hz / 1e6)}{t.kind === HDZERO ? ' · HDZ' : ''}
       </button>
     {/each}
     <span class="fill"></span>
@@ -45,9 +49,10 @@
         {#each cs as c}
           {@const on = isCurrent(c.mhz * 1e6)}
           {@const o = others(c.mhz * 1e6)}
-          <button class="cell" class:on class:other={o.length > 0} role="gridcell"
+          {@const off = kind === HDZERO && !hdzeroUses(c.name)}
+          <button class="cell" class:on class:other={o.length > 0} disabled={off} role="gridcell"
             aria-label="{c.name} · {c.mhz} MHz{on ? ', tuned in this window' : ''}{o.length ? `, in window ${o.join(' ')}` : ''}"
-            onclick={() => ontune({ hz: c.mhz * 1e6 })}>
+            onclick={() => ontune({ hz: c.mhz * 1e6, kind })}>
             <span class="cn">{c.name}</span><span class="cm">{c.mhz}</span>
             {#if o.length}<span class="badge tag">{o.join(' ')}</span>{/if}
           </button>
@@ -82,6 +87,8 @@
   .cell { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
     border-radius: 7px; background: var(--raised); border: 1px solid var(--line); color: var(--text); cursor: pointer; padding: 0 2px; min-width: 0; }
   .cell.other { border-color: var(--button-line); }
+  .cell:disabled { opacity: 0.25; cursor: default; }
+  .seg { width: 170px; }
   .cn { font: 600 13px var(--mono); }
   .cm { font: 500 10px var(--mono); color: #9aa6b1; white-space: nowrap; }
   .cell.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }

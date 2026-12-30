@@ -2,6 +2,7 @@
 import { test, expect } from 'vitest';
 import { isStale, emptyText } from './panel.js';
 import { diversityFrom } from './prefs.js';
+import { ANALOG } from './kinds.js';
 
 test('diversity_first_read', () => {
   expect(diversityFrom(null, null)).toBe('combine');
@@ -12,7 +13,7 @@ test('diversity_first_read', () => {
   expect(diversityFrom('sideways', false)).toBe('combine'); // unknown: the default
 });
 
-const p = (age) => ({ mhz: 5695.0, name: 'R2', std: 'NTSC', bars: 3, ageS: age });
+const p = (age) => ({ kind: ANALOG, mhz: 5695.0, name: 'R2', std: 'NTSC', bars: 3, ageS: age });
 
 test('a_picture_is_old_after_15_s', () => {
   expect([3, 15, 16, 30].map((s) => isStale(p(s)))).toEqual([false, false, true, true]);

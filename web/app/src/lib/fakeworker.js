@@ -102,7 +102,7 @@ function fakePicture(id) {
   return btoa(s);
 }
 
-/** ?fake: a scan finds F4 and R1 (the Low band's L3 alone), then a locked watch on R1 with two antennas (the Scan dialog's survey loops instead);
+/** ?fake: a scan finds F4 HDZero and R1 analog (the Low band's L3 alone), then a locked analog watch on R1 with two antennas (the Scan dialog's survey loops instead);
  *  lose: the picture goes 6 s into a watch and stays gone. */
 export function fakeScenario(w, { lose = false } = {}) {
   let mode = 'idle', step = 0, watch = null, t0 = 0, looping = false, low = false;
@@ -115,21 +115,21 @@ export function fakeScenario(w, { lose = false } = {}) {
     if (i < 0) pilots.push(p); else pilots[i] = p;
   };
   w.onCmd = (line) => {
-    const [op, a] = line.split(' ');
+    const [op, a, b] = line.split(' ');
     if (op === 'scan' || op === 'survey') { mode = 'scan'; step = 0; looping = op === 'survey'; }
     if (op === 'survey' && low !== (a === '1')) { low = !low; pilots.length = 0; }
     if (op === 'stop' && mode === 'scan') mode = !looping && watch ? 'watch' : 'idle';
-    if (op === 'watch') { mode = 'watch'; watch = { mhz: Number(a) / 1e6 }; t0 = Date.now(); looping = false; }
+    if (op === 'watch') { mode = 'watch'; watch = { mhz: Number(a) / 1e6, kind: b === '1' ? 'hdzero' : 'analog' }; t0 = Date.now(); looping = false; }
     if (op === 'idle') mode = 'idle';
   };
   const timer = setInterval(() => {
     if (mode === 'scan') {
       step++;
-      if (low) step === 9 && found({ mhz: 5436, name: 'L3', std: 'PAL', bars: 3 });
-      else if (step === 8) found({ mhz: 5800, name: 'F4', std: 'PAL', bars: 4 });
-      else if (step === 20) found({ mhz: 5658, name: 'R1', std: 'NTSC', bars: 3 });
+      if (low) step === 9 && found({ kind: 'analog', mhz: 5436, name: 'L3', std: 'PAL', bars: 3 });
+      else if (step === 8) found({ kind: 'hdzero', mhz: 5800, name: 'F4', std: '', bars: 4 });
+      else if (step === 20) found({ kind: 'analog', mhz: 5658, name: 'R1', std: 'NTSC', bars: 3 });
       if (step >= 28 && looping) step = 0;
-      else if (step >= 28) { mode = 'watch'; watch = { mhz: 5658 }; t0 = Date.now(); }
+      else if (step >= 28) { mode = 'watch'; watch = { mhz: 5658, kind: 'analog' }; t0 = Date.now(); }
     }
     const t = Date.now() - t0;
     const locked = mode === 'watch' && t > 1200 && !(lose && t > 6000);
@@ -137,11 +137,12 @@ export function fakeScenario(w, { lose = false } = {}) {
     const jitter = Math.sin(Date.now() / 900) * 3;
     w.emit({ ev: 'status', st: {
       mode, freq_hz: 5658e6, scan_step: step, scan_steps: 28, open: true, usb3: true, chip: '8812BU',
-      watch_hz: watch ? watch.mhz * 1e6 : 0,
-      watch: mode === 'watch' ? { mhz: watch.mhz, name, locked, fps: locked ? 59.94 : 0, bars: 4, antennas: 2,
+      watch_hz: watch ? watch.mhz * 1e6 : 0, watch_kind: watch?.kind,
+      watch: mode === 'watch' ? { kind: watch.kind, mhz: watch.mhz, name, locked, fps: locked ? 59.94 : 0, bars: 4, antennas: 2,
         latency_ms: 38 + jitter, dropped: 0, usb: 'ok' } : undefined,
       ant_snr_db: mode === 'watch' ? [27 + jitter, 19 - jitter] : [], pilots: pilots.map((p) => ({ ...p, id: p.pic % 10, mhz: p.mhz + (p.pic % 100 - 50) / 50, age_s: Math.floor((Date.now() - p.seen) / 1000) })), dsp_load: 0.42, dropped: 0, decode_dropped: 0, gain_db: 30,
       latency: { usb_q: 1.2, demod: 6.1, decode_q: 0.4, decode: 9.8, field: 7.9, display: 4.1 },
+      link: watch?.kind === 'hdzero' ? { vtx_temp: 0x84 } : undefined,
     } });
   }, 250);
   // the band picture: a floor with humps at 5436, 5658 and 5800 MHz; the sweep runs the band up with the scan's step

@@ -1,9 +1,9 @@
 // The app's state and actions: MainActivity.kt's connect / render / pick / scan / settings, mapped to WebUSB.
 import { untrack } from 'svelte';
-import { parseStatus } from './status.js';
+import { parseStatus, pictureAspect } from './status.js';
 import { parseChannels } from './channels.js';
 import { SignalTracker, AppState, Sheet, sheetFor } from './signal.js';
-import { DIV_BEST, DIV_COMBINE } from './kinds.js';
+import { HDZERO, ANALOG, DIV_BEST, DIV_COMBINE } from './kinds.js';
 import { cutLog, reportText } from './report.js';
 import { LOOK, pictureFrom, rateSel } from './prefs.js';
 import { parseSpectrum } from './spectrum.js';
@@ -30,12 +30,12 @@ export function createApp({ radio, usb, prefs, picture = null, now = () => perfo
   const logT = []; // Date.now() of each line in log
   let switching = false; // the USB 3 switch: the adapter disconnects on purpose
   let lastWatchKey = '';
-  let watchingHz = 0;
+  let watchingHz = 0, watchingKind = ANALOG;
   let testPlan = [], testRunning = false, testResults = [];
   let connectGen = 0; // each connect's number: an unplug or a newer connect supersedes the one in flight
   let lastStatusAt = 0; // the radio's status comes every 250 ms; silence means the receiver stopped
   let lastRunning = null; // the last status while running: replayed while unplugged mid-flight (the radio is closed)
-  let resumeHz = 0; // watched when the looping scan opened: back to it when it closes without a pick
+  let resumeTuned = null; // watched when the looping scan opened: back to it when it closes without a pick
   let surveying = false; // a Scan dialog is open: surveying again (Low band, Scan after Stop) keeps resumeHz
 
   const app = $state({
@@ -46,13 +46,15 @@ export function createApp({ radio, usb, prefs, picture = null, now = () => perfo
     video: null, // SignalTracker's VideoState
     sheet: Sheet.STATUS_CARD,
     flying: false,
-    watched: null, // {hz} watched now, from the last status
+    watched: null, // {hz, kind} watched now, from the last status
+    osd: null, osdVisible: false,
     channels: [],
     testLine: null, statsOn: false, logTick: 0,
     narrow: false, // every stream at 10 MS/s (2+ windows); the stored rate stays as it is
     settings: { stabilize: prefs.stabilize, ridge: prefs.ridge, analogRate: prefs.analogRate, diversity: prefs.diversity, readout: prefs.readout, readoutPos: prefs.readoutPos,
       ...pictureFrom(picture) },
     recent: prefs.recent, last: prefs.last,
+    aspect: 4 / 3, // the picture's shape: 16:9 when an HDZero VTX says so (status.js pictureAspect)
     painted: null, // {n, ms}: frames the worker drew in the last second, and their mean age when drawn (?debug)
     // the video's canvas, handed to the worker once: frames are drawn there, never copied to the page
     attachCanvas: (c) => { const off = c.transferControlToOffscreen(); radio.post({ t: 'canvas', canvas: off }, [off]); },
@@ -72,6 +74,7 @@ export function createApp({ radio, usb, prefs, picture = null, now = () => perfo
   radio.on('fatal', (msg) => fail('The receiver could not start', 'This browser could not run the receiver. Use a current Chrome or Edge.', msg));
   radio.on('status', (e) => (lastStatusAt = now()));
   radio.on('status', (e) => render({ ...e.st, sent: e.sent, skipped: e.skipped })); // + the bridge's frame counts (?debug)
+  radio.on('osd', (e) => (app.osd = e));
   radio.on('painted', (m) => (app.painted = m));
 
   const cmd = (text) => radio.cmd(text);
@@ -237,7 +240,7 @@ export function createApp({ radio, usb, prefs, picture = null, now = () => perfo
       lastStatusAt = now();
       setState(AppState.RUNNING);
       // a replug mid-flight: back to this window's own channel (prefs are shared), not the start panel
-      if (app.flying && watchingHz) pick({ hz: watchingHz });
+      if (app.flying && watchingHz) pick({ hz: watchingHz, kind: watchingKind });
     } catch (e) {
       switching = false;
       if (stale()) return;
@@ -275,14 +278,16 @@ export function createApp({ radio, usb, prefs, picture = null, now = () => perfo
     app.testLine = m === 'test'
       ? (t ? `${(t.rate_msps ?? 0).toFixed(0)} MS/s  ${(t.seconds ?? 0).toFixed(0)} s  banks ${t.banks} / ${t.expected}  gaps ${t.seq_gaps}  restarts ${t.restarts}  dropped ${t.queue_dropped}` : 'Starting…')
       : testRunning ? 'Starting…' : null;
-    const watching = m === 'watch' && rs.watch ? { hz: st.watch_hz || rs.watch.mhz * 1e6 } : null;
-    if (watching) watchingHz = watching.hz;
+    const watching = m === 'watch' && rs.watch ? { hz: st.watch_hz || rs.watch.mhz * 1e6, kind: rs.watch.kind } : null;
+    if (watching) { watchingHz = watching.hz; watchingKind = watching.kind; }
     app.watched = watching;
     // a changed channel (scan end, Stop, a pick) is a new tune; a scan's (or Stop's) pick is remembered like the user's own
-    const key = watching ? `${watching.hz}` : '';
+    const key = watching ? `${watching.kind}/${watching.hz}` : '';
     if (key !== lastWatchKey && watching) { tracker.tuned(now()); remember(watching); }
     lastWatchKey = key;
     app.video = tracker.update(rs, now(), app.unplugged);
+    app.aspect = pictureAspect(rs, app.aspect);
+    app.osdVisible = m === 'watch' && watchingKind === HDZERO && rs.watch?.locked === true && !app.unplugged;
     const sheet = testRunning ? Sheet.NONE : sheetFor(app.state, m, app.flying);
     app.sheet = sheet;
     if (m === 'watch') app.flying = true;
@@ -297,18 +302,19 @@ export function createApp({ radio, usb, prefs, picture = null, now = () => perfo
     app.last = prefs.last;
   }
 
-  function watch(hz) {
+  function watch(hz, kind = ANALOG) {
     endTest();
     tracker.tuned(now());
-    return cmd(`watch ${Math.round(hz)}`);
+    return cmd(`watch ${Math.round(hz)} ${kind}`);
   }
 
   // a row, Last used, the tune grid: the user's own choice
   function pick(t) {
     if (app.state !== AppState.RUNNING) return;
-    watch(t.hz);
-    watchingHz = t.hz;
-    remember(t);
+    const kind = t.kind ?? ANALOG;
+    watch(t.hz, kind);
+    watchingHz = t.hz; watchingKind = kind;
+    remember({ hz: t.hz, kind });
   }
 
   function stopScan() {
@@ -339,10 +345,10 @@ export function createApp({ radio, usb, prefs, picture = null, now = () => perfo
     app.settings[key] = v; // (not read back: blocked storage would undo it)
     if (key === 'stabilize' || key === 'ridge') return void (await cmd(`${key} ${v ? 1 : 0}`));  // the radio takes it up in a running watch
     if (key === 'diversity') await cmd(`diversity ${v === 'best' ? DIV_BEST : DIV_COMBINE}`);
-    else if (key === 'analogRate') await cmd(`watchrate ${rateSel(prefs.analogRate)}`);
+    else if (key === 'analogRate') { await cmd(`watchrate ${rateSel(prefs.analogRate)}`); if (watchingKind !== ANALOG) return; }
     else return;
     // the decoder is rebuilt by a new watch (only a watch in the last status)
-    if (app.status?.watch && app.state === AppState.RUNNING) await watch(watchingHz);
+    if (app.status?.watch && app.state === AppState.RUNNING) await watch(watchingHz, watchingKind);
   }
 
   // 2+ windows: every stream at 10 MS/s; the radio restarts an idle stream or a watch at the new rate itself (Radio::set_narrow)
@@ -356,17 +362,17 @@ export function createApp({ radio, usb, prefs, picture = null, now = () => perfo
   function survey(lowBand) {
     if (app.state !== AppState.RUNNING) return;
     endTest();
-    if (!surveying) resumeHz = app.watched?.hz ?? 0;
+    if (!surveying) resumeTuned = app.watched ? { ...app.watched } : null;
     surveying = true;
     return cmd(`survey ${lowBand ? 1 : 0}`);
   }
 
   // closed on a pick, else back to what was watched, else idle (a looping scan's stop; its list kept)
-  function endSurvey(pickHz) {
+  function endSurvey(picked) {
     surveying = false;
     if (app.state !== AppState.RUNNING) return;
-    if (pickHz) pick({ hz: pickHz });
-    else if (resumeHz > 0) watch(resumeHz);
+    if (picked) pick(typeof picked === 'number' ? { hz: picked, kind: ANALOG } : picked);
+    else if (resumeTuned) watch(resumeTuned.hz, resumeTuned.kind);
     else cmd('stop');
   }
 
@@ -412,7 +418,7 @@ export function createApp({ radio, usb, prefs, picture = null, now = () => perfo
     if (!t) {
       testRunning = false;
       addLog(`usbtest: all done: ${testResults.join(' | ')}`);
-      if (watchingHz) pick({ hz: watchingHz }); // back to this window's own channel (prefs.last is any window's), else idle
+      if (watchingHz) pick({ hz: watchingHz, kind: watchingKind }); // back to this window's own channel (prefs.last is any window's), else idle
       return;
     }
     testRunning = true;

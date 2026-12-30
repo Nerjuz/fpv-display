@@ -27,6 +27,7 @@ int g_fps = 0;
 quest::StripIn g_strip{776, false, 0};     // room and opacity: the screen's own
 bool g_menu_open = false;
 quest::Spots g_spots;                      // where the screen was left, for the next start
+bool g_wide = false;
 
 template <class... A> void call(JNIEnv* env, const char* name, const char* sig, A... a) {
     jclass c = env->GetObjectClass(g_activity);
@@ -56,7 +57,7 @@ void run() {
                 screen.set_spots(g_spots);
                 screen.set_strip(g_strip);
                 screen.set_menu_open(g_menu_open);
-                screen.follow_video(g_fps);
+                screen.follow_video(g_fps, g_wide);
                 g_passthrough = screen.passthrough_available();
                 g_screen = &screen;
             }
@@ -134,10 +135,11 @@ JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_setMenuOpen(JNIEnv*, jclass, 
     if (g_screen) g_screen->set_menu_open(open);
 }
 
-JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_followVideo(JNIEnv*, jclass, jint fps) {
+JNIEXPORT void JNICALL Java_com_kepyur_app_QuestXr_followVideo(JNIEnv*, jclass, jint fps, jboolean wide) {
     std::lock_guard<std::mutex> l(g_m);
     g_fps = fps;
-    if (g_screen) g_screen->follow_video(fps);
+    g_wide = wide;
+    if (g_screen) g_screen->follow_video(fps, wide);
 }
 
 JNIEXPORT jboolean JNICALL Java_com_kepyur_app_QuestXr_passthroughAvailable(JNIEnv*, jclass) { return g_passthrough; }

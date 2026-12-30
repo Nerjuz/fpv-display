@@ -5,6 +5,7 @@
   import Button from './widgets/Button.svelte';
   import Toggle from './widgets/Toggle.svelte';
   import SignalBars from './widgets/SignalBars.svelte';
+  import SourceBadge from './widgets/SourceBadge.svelte';
   import Snapshot from './widgets/Snapshot.svelte';
   import SpectrumChart from './SpectrumChart.svelte';
   import { emptyText, isStale, pilotLabel } from './lib/panel.js';
@@ -88,12 +89,15 @@
     <div class="list">
       {#each pilots as p (p.id)}
         {@const ws = watchersOf(p.mhz * 1e6, others, n)}
-        <button class="row" class:on={ws.length > 0} onclick={() => onpick(p.mhz * 1e6)}>
+        <button class="row" class:on={ws.length > 0} onclick={() => onpick({ hz: p.mhz * 1e6, kind: p.kind })}>
           <span class="mark"></span>
           <Snapshot {app} id={p.pic} stale={isStale(p)} />
           <span class="rcol">
             <span class="name">{pilotLabel(p, app?.channels ?? [])}</span>
-            {#if ws.length}<span class="state">Watching · window {ws.join(', ')}</span>{/if}
+            <span class="meta">
+              <SourceBadge kind={p.kind} std={p.std || 'Analog'} />
+              {#if ws.length}<span class="state">Watching · window {ws.join(', ')}</span>{/if}
+            </span>
           </span>
           <SignalBars level={p.bars} />
         </button>

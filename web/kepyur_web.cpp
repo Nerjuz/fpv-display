@@ -1,17 +1,17 @@
 // kepyur web: the page's side of the radio. A dedicated worker (web/site/worker.js) hosts this module;
 // kepyur's Radio (native/radio) runs on pthreads exactly as on Android and the desktop.
 //
-// Threads: Radio's own (USB stream, DSP, decode), a command thread and a 250 ms status tick are pthreads.
+// Threads: Radio's own (USB stream, DSP, decode), a command thread, a 250 ms status tick and a 50 ms OSD poll are pthreads.
 // libusb forwards their USB calls to the module's main thread (the worker's), which must never block: the
 // exports below only queue work. Events and frames go to the worker with MAIN_THREAD_ASYNC_EM_ASM.
 //
 // Commands (one line of text each, as com.kepyur.app.Native), every one answered by a "reply" event:
 //   usb3                       switch an 8812BU at USB 2 to USB 3 (it re-enumerates); text = wifi-sdr's result name
-//   open                       bring the adapter up (~3 s)
+//   open                       bring the adapter up (~3 s); HDZero watches at 40 MS/s Wide or 20 MS/s Narrow
 //   close | idle
-//   scan HZ                    scan, then watch the pilot at HZ if listed, ...
+//   scan SYSTEMS HZ KIND       scan (1 analog, 2 HDZero, 3 both), then watch the pilot at HZ/KIND if listed, ...
 //   stop                       end a scan now
-//   watch HZ                   tune and decode
+//   watch HZ KIND              tune and decode as KIND (0 analog, 1 HDZero)
 //   channels                   text = the standard channels, [{"name":"R1","mhz":5658}, ...]
 //   diversity 0|1|2            one / combine / best, from the next watch
 //   stabilize 0|1              the picture steadied (Settings' Stabilize), from the next field
@@ -23,7 +23,7 @@
 //   spectrum LO_HZ HI_HZ       text = the band picture's JSON (as Native.spectrum)
 //   snapshot ID                text = the picture with this number (status "pilots", "pic"), RGBA in base64; else "gone"
 //   test RATE_SEL SECS         stream test (?debug)
-// Events: "status" every 250 ms.
+// Events: "status" every 250 ms; "osd" (HDZero, cols, rows, cells) whenever the watched VTX's screen changes.
 #include <emscripten.h>
 #include <emscripten/threading.h>
 #include <libusb.h>
@@ -146,6 +146,8 @@ std::string channels_json() {
   return o + "]";
 }
 
+kp::Kind kind_of(int k) { return k == 1 ? kp::Kind::Hdz : kp::Kind::Analog; }
+
 void run(const std::string &line) {
   std::istringstream in(line);
   std::string op;
@@ -169,17 +171,19 @@ void run(const std::string &line) {
       g_radio->idle();
       reply(op, true, "idle");
     } else if (op == "scan") {
+      int systems = 0, kind = 0;
       double hz = 0;
-      if (!args(hz)) return;
-      g_radio->scan(hz);
+      if (!args(systems, hz, kind)) return;
+      g_radio->scan(systems, hz, kind_of(kind));
       reply(op, true, "scanning");
     } else if (op == "stop") {
       g_radio->stop_scan();
       reply(op, true, "stopped");
     } else if (op == "watch") {
       double hz = 0;
-      if (!args(hz)) return;
-      g_radio->watch(hz);
+      int kind = 0;
+      if (!args(hz, kind)) return;
+      g_radio->watch(hz, kind_of(kind));
       reply(op, true, "watching");
     } else if (op == "channels") {
       reply(op, true, channels_json());
@@ -241,6 +245,23 @@ void run(const std::string &line) {
   }
 }
 
+// The watched HDZero VTX's OSD, to the page whenever it changes (Android polls Native.osd every 50 ms).
+void osd_loop() {
+  uint32_t last = 0;
+  for (;;) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    hdz::Osd o;
+    const uint32_t gen = g_radio->osd(o);
+    if (gen == last) continue;
+    last = gen;
+    std::string j = "{\"ev\":\"osd\",\"gen\":" + std::to_string(gen) + ",\"cols\":" + std::to_string(o.cols) +
+                    ",\"rows\":" + std::to_string(o.rows) + ",\"cells\":[";
+    for (int r = 0; r < o.rows; r++)
+      for (int c = 0; c < o.cols; c++) j += (r || c ? "," : "") + std::to_string(o.cell[r][c]);
+    to_page(j + "]}");
+  }
+}
+
 }  // namespace
 
 extern "C" {
@@ -266,6 +287,7 @@ EMSCRIPTEN_KEEPALIVE void kp_init() {
               ",\"st\":" + g_radio->status_json() + "}");
     }
   }).detach();
+  std::thread(osd_loop).detach();
 }
 
 EMSCRIPTEN_KEEPALIVE void kp_cmd(const char *line) {
